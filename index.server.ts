@@ -1,0 +1,68 @@
+import { readFile, realpath } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { PluginServerContext } from "@getpaseo/plugin/server";
+
+import { runtimeInstaller } from "./server/install";
+import { registerTeam } from "./server/team";
+import { editorRpc } from "./shared/editor";
+import { editPermissions } from "./server/editor";
+import { settingsVisibilityRpc } from "./shared/settings-visibility";
+import { readSettingsVisibility } from "./server/settings-visibility";
+
+export default function contribute(server: PluginServerContext) {
+  const homePath = process.env.PASEO_HOME || join(homedir(), ".paseo");
+  const ensureRuntime = runtimeInstaller(homePath);
+  server.handle(editorRpc, async (input, context) => {
+    await ensureRuntime(context);
+    return editPermissions(await realpath(homePath), input);
+  });
+  server.handle(settingsVisibilityRpc, async () => readSettingsVisibility(await realpath(homePath)));
+  const team = registerTeam(server, homePath);
+  const closeOpen = server.addHook("agent.open.before", async ({ request }, context) => {
+    const home = await realpath(homePath);
+    const policyFile = join(home, "role-allowlist", "policy.json");
+    const config = JSON.parse(await readFile(join(home, "config.json"), "utf8"));
+    const provider = request.provider;
+    const command = config.agents?.providers?.[provider]?.command;
+    const wired = Array.isArray(command) && command.includes(policyFile);
+    let roles;
+    try {
+      roles = JSON.parse(await readFile(policyFile, "utf8")).roles;
+    } catch {
+      if (wired) throw new Error("Cannot read managed role policy " + policyFile);
+      return;
+    }
+    if (!roles || typeof roles !== "object" || Array.isArray(roles)) {
+      if (wired) throw new Error("Invalid roles in " + policyFile);
+      return;
+    }
+    if (!wired && !Object.hasOwn(roles, provider)) return;
+    if (!wired || command.length !== 4 || command[2] !== policyFile || command[3] !== provider ||
+        command[1] !== join(home, "role-allowlist", "bundle", "launcher", "main.py") || !Object.hasOwn(roles, provider)) {
+      throw new Error("Invalid allowlist launcher binding for " + provider);
+    }
+    const profiles = config.daemon.agentProfiles.filter((item: { provider: string; id: string }) =>
+      item.provider === provider || item.id === roles[provider].profile);
+    if (profiles.length !== 1 || profiles[0].provider !== provider || profiles[0].id !== roles[provider].profile) {
+      throw new Error("Ambiguous profile binding for " + provider);
+    }
+    const wrap: [string, ...string[]] = [command[0], command[1], policyFile, provider, "--bound-command", request.cwd];
+    if (request.wrap && (request.wrap.length !== wrap.length || request.wrap.some((arg, i) => arg !== wrap[i]))) {
+      throw new Error("Conflicting launch wrap for " + provider);
+    }
+    await ensureRuntime(context);
+    const instructions = request.metadata?.["robots.lead"] ? await team.instructions(provider,request.metadata["robots.lead"]) : undefined;
+    return {
+      ...request,
+      ...(instructions && !request.appendSystemPrompt?.includes(instructions) ? {appendSystemPrompt:[...(request.appendSystemPrompt ?? []),instructions]} : {}),
+      wrap,
+      env: {
+        ...request.env,
+        PASEO_ALLOWLIST_PROVIDER: provider,
+        PASEO_ALLOWLIST_CWD: request.cwd,
+      },
+    };
+  });
+  return () => { closeOpen(); team.close(); };
+}

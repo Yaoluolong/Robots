@@ -1,0 +1,19 @@
+{
+  "id": "codex-role-allowlist",
+  "requirements": {
+    "paseo": ">=0.18.2"
+  },
+  "name": "Robots",
+  "description": "Manage Codex roles, Skills and MCP permissions, and coordinate teams in Paseo.",
+  "translations": {
+    "zh-CN": {
+      "description": "管理 Codex 角色、Skills 和 MCP 权限，并在工作区中协调团队。",
+      "media": [
+        "assets/robots.zh-CN.png"
+      ]
+    }
+  },
+  "media": [
+    "assets/robots.png"
+  ]
+}

@@ -1,0 +1,467 @@
+#!/usr/bin/env python3
+"""Prepare and reversibly bind the two existing Paseo Codex role aliases."""
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import shutil
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "launcher"))
+from policy import Denied, Policy, definition_bytes, load_json, require  # noqa: E402
+from paseo_skills import enable as enable_paseo_skills, refresh as refresh_paseo_skills
+sys.path.insert(0, str(ROOT / 'tools'))
+from skill_snapshots import freeze_ref, migrate as migrate_snapshots
+
+ROLES = {"game-role-gameplay": ("gamedev-gameplay", "gameplay"),
+         "game-role-unit": ("gamedev-unit", "unit")}
+FILES = ("paseo-plugin.json", "index.server.ts", "launcher/main.py", "launcher/paseo_skills.py",
+         "launcher/native.py", "launcher/policy.py", "index.client.tsx", "client/Permissions.tsx",
+         "server/editor.ts", "shared/editor.ts", "tools/editor.py", "tools/configure.py", "tools/profile_store.py", "server/team.ts", "client/NewTeam.tsx",
+         "client/RoleList.tsx", "client/GrantSection.tsx", "client/TeamComposer.tsx", "client/RolePicker.tsx",
+         "client/team-selection.ts", "client/web.ts", "tools/discovery.py",
+         "server/settings-visibility.ts", "shared/settings-visibility.ts", "tools/health.py", "server/health.ts",
+         "tools/skill_snapshots.py", "server/dispatch.ts", "server/reports.ts", "server/install.ts", "client/model-picker.ts",
+         "assets/robots.png", "assets/robots.zh-CN.png")
+
+# Known installed revisions, so a deployment can upgrade without overwriting local edits.
+PREVIOUS_FILES = {
+    "server/dispatch.ts": {"e35390652eb920ba4cf8a27899a844b224c0da7f8a9fceffccedde4ad37f6034"},
+    "tools/skill_snapshots.py": {"8eea2da0f34b2f77d4d37adf407ddbcb66916aa3f770328af36bdcc0b86c2613"},
+    "server/health.ts": {"9c81f9dec08f42fb1ee7fe23b7e0134c35a81e36405e75d3b424ed2ce887f292"},
+    "tools/health.py": {"8c941a951c468d623052deae3b8dbbec9392909a754fb226d44a156a05ffdca2",
+        "92f8a727788f69f9302f3b5ff1599e64f835877318c04935e5f22e3018569829"},
+    "client/RolePicker.tsx": {"0d6f13b37deb42b307493176add366c1a01a5775e063aec678e97db3c42cbacc",
+        "dbbb1bdb4b4b01568d64f39a6bba0c5bcc150223744beb8af00ecf96de1efc35",
+        "2aa00574cc6684a4cbd3f26772e93692a36e8551a105fd537139a46d535c4832"},
+    "launcher/paseo_skills.py": {"5b94d87b97886484fd8e4a659e2b24a9d3880856e665869101fe9c971610ef95",
+        "eabb288354301d0033f851c46a3b6324a95e23ab61fb7a28c6efe58d06e7254c",
+        "4b7cc7b8a80387f032b3779202354da4ea73d0e03e9649f96efc7467843c71da"},
+    "client/web.ts": {"c0624b16e33a25e3b949395f2d1e0ac8532aaaf2f450edd37c9782c64db3b08c",
+        "00005e243428d54ee81edaa45812bdac4cb6ae616c0894810cfcf918e573d18d",
+        "0d5e8714857e0d549f30e4cacd826e82f81efe347121d6c8d210fa0b00d55299"},
+    "client/NewTeam.tsx": {"9701e37c930a558dd48b4a90008a168216c092833717460a2169b7f11062e9ac",
+        "948367b5d354449cd99e0c95e99196b4a2c5e3378e54cac2cfd4ec949fcc6f3b",
+        "872a11e7607421ad0b9e57694c422b85980811689d1daf1fdd1f93ed61f7130b",
+        "228ad55ba83606f244691398d1698da04c1513ee60d8364edab2bd6c254b9902",
+        "b05106680f18985247dcab38949c7d65b2668695fb710fdebbb3a56458477f2c",
+        "b64237cfada70ac043537d1c6c9c462248bca41948a03f0243f12dca2cd9efbe"},
+    "server/team.ts": {"48f900d55bf9c12c0de0950f05c25a44cbdbd9a27ff21707829c350c1fa71128",
+        "ddac619ef115b66193c110224172c8534565f31488b9c9202309fb0757fe9c92",
+        "97072f4960262f5a6d04b4d991ea83033928eaf66fb5035eb1f6807749973f17",
+        "5016d2e4da259d01b91e8044c6d536a794e3449e6fe896904189fe0cd2a11d40",
+        "dbda39187d11dd0d3c4c74e5f5f4154abe8a270e8be136bec3180a6c1d1d89b6",
+        "deb8f07053383f719f91480481edd397a6f5620be21a4c3b01470ddf3b242646"},
+    "launcher/main.py": {"f0fc075a643ba33c924e3fc4ab6d4a053982489b3c65a8a1a78b086d6f9e612b",
+        "0c9e3a46a9e51c6b1452f2178ad0a2a2e7e610c65495f24f5c745d0adefab014",
+        "d34f0b2a0096274e4b3aaf36116a672bb987d96f36678264b46653ba8ca82932",
+        "cc2a7248eaa0f1aaef266bbf8ecb34129659c75617205512ad4b38d86a4a6ebf"},
+    "client/RoleList.tsx": {"c595fd4766a08ce0cfc68ee684eacd23269cad32120e2d7d532c47fbd6e7e2cf",
+        "85c3c9b5661b29a888b4ef5cdc16cfe0c0d4acbc83e686339e1af4671159cc48",
+        "da56ed3cdc29e385ac6103deae22b315fe4c40cb256f73bd0ddd3d1b7c99fbea"},
+    "shared/editor.ts": {"f19e2e8fde7d36a9570633f64583082e497cfc85959c01abd2f7fb9d67ad9a48",
+        "a30383a03e7b8bf32e8ae44fc942bd016c15a691a09968c852b983f25de03a1b",
+        "2d44960c5e22b4160f483ac12f5f4ee0bb4628206f6d8f9ac4c4b79de965c1e9",
+        "808d2f73e9f998d8cd198263f653cc0acde43436014d1b09143f150b1feeec71",
+        "02662fd70ea145d0e73f71d562667964dc6b38db23a2c7b07f213936e52d901f",
+        "a0e0cff4c3ef9ae78fa3feaa62dc1341cb5c900ee012e572ae72fa0f80ba1376"},
+    "client/Permissions.tsx": {"aa1209756d58ee7c1c433cdd730de30dc93e75e611e7bac1cedc208d1109a917",
+        "a1c736cb30c867f8f39d29d95c7085befdd33820c705f1b77aa26c5b0a9de78b",
+        "d3f86cc2367afeb46e9a4fec11764665df3b71d2bc742d65cfd28a82b83fcd27",
+        "67f26f1128eac15a2131b08f948b83214b42cfdb2b5f3ee64dd87bd5642c661c",
+        "6eb7a1e1bd1e5de5d6dfd0818bea7b3096d31e27d415b84ee9a7d29224c93113",
+        "15eb20c3ab4f524a36c277cf1462a7ee069ceccf0c3e6e5f1e93bccffad36937"},
+    "tools/editor.py": {"3a59d3988ab40c193943b81a47730bd33c5f0dca652c93bb7f5e43d9ef713cbe",
+        "107bd29ec6edf4f672b3bcd9ce61ba08813f168c92d653eb8e3f09f05d9b224c",
+        "d8927f2ef2da311a720bfec6672c79b53b283e38dea6e0ec5d1d685b0009156c",
+        "e8a5e47f9f0616cff982b16c63ab87d7cf3c492c65ae0235cb50eaa79610bec6",
+        "b4022c9d929c1fe85ebb163fdbea3f3bfbbd50ef09706263c1043b20b47a10b0",
+        "1daaf09258b1d151d934749b8e042d60eb39796f219045e519c81add2c47a94b",
+        "45b2159351ec0de980175dad3bed4958135dcda9c35cd866d58d32cd42c9b831",
+        "52424a67125c4b5aaa663ef49fb88014224fe0fec683c78b87f4e3f5977e8c2a",
+        "1310b8fdbe29287dedca20b14eb3bc9719d1a92fa996f3b65be220ef7fed1c51",
+        "0d69b5285e67c7f99b5edfed494891080e830c22f5b4ee5ebbd5239e7b65072d",
+        "bb93123c9b37c068cca2f4f7144a625aec80fc63794be01f7f7b185115dc897a"},
+    "index.client.tsx": {"05c3e6894fd63ccefd57da9cfca031d9e4c3f1d17fdfd550217c481fbc076b17",
+        "f1f1ae800fb72616246846bd42b56ccef226eb01173e0455b563b4b38c816f78",
+        "52c59c9be387796bff816dee6037bff904efee27a95dcd4c7a2487df88c4ac28",
+        "89281df3f9e336ce1043087df5b1d1406ceda651628bdafb68b08f305b53f3df",
+        "2aa4dc7ebb8f5fa3d0cec55210098f29d857fd63068a2d5ab0cafba75a754cb8"},
+    "index.server.ts": {"e8d6a19c4fa51d75070be365da4f9a27156b2bbd807755bb2d91fd0b395b6d67",
+        "4e305c83c2402573e18c9747acdfcf45148ca99d4fc25fb38b71575de12f2fc0",
+        "c389da224991e95e9c92530a8db22ee75313f9dd6059d048ad0712fff1429f9d",
+        "3029ca0904ee7bbfd4457b0be76c5dadd30cd880e566b8dd1b68c9c9f78549f6",
+        "a2742d8e91e46bd2afab4056995a245b75805805f20f3d748a772afae4affaa2"},
+    "launcher/policy.py": {"14345443a1b19306cf2bfb465d9cb7e33bed4860c6ae4d4b37239baa9eb4994d",
+        "b0eefc0e19f6d7ae6be2a4ced9821c4cbbbb317d6e25214c54f84e6a3a8a03a9",
+        "a8860f7300f89219d4491c6cd24a5e58bdd2f9f2939300df90a0a4a160d51565",
+        "2a0df3cf2b8d6d3846a387c26d6da23823d1f3ec589309cd0761476021fe2f1a",
+        "bfe90396e0471dd167f192268d5582d32506de56fd1eb3c87935edb3bef242b6"},
+    "paseo-plugin.json": {"e96c6dd84acbde07c27b68167c5bc1918005a0f9fc6152a6debe38467d34aeda",
+        "fd90c3a08b5eafb3a31783cc1b157e235fd9754c1f7abf776134b28a6aa57c47",
+        "2306c62ceb9efa2fbf7dc9a1686a665a1197190dab1479fe0436735babefee33",
+        "34825acb49db4bb71e07db6665e081a205e4d6e26ff2796e292a71e8445414b2",
+        "5b41fd6363b59f6c2205d0086e0b65c7995e4ce30f675f8b3592c6c0c7fd1f5b",
+        "51bd8e928101a0356defe6291b8a1744f8504bd1dfa4d79fd9daa7971bf38fae"},
+    "launcher/native.py": {"b65268ce1d4cbb84a1ee51a473dc73f9dd0b6eb2cf83561ca201aa46491c45bd",
+        "93864165cb954d0f997f75a4acddb3c6589944ab82bb9d4b029dfe80123805ab",
+        "b73cc693e30b0c6bab543bd160e7b5bb88277e781c4b82785b60c290c8f2a21c",
+                           "7078fedab4cad75385af6045b562203441df61d55dce9585b3e4be82cae4ec5f"},
+    "tools/configure.py": {"8f0e304aa886f2ef489d18a7c3c33d484d53b583ac36e95c033617de225b9c36",
+        "49f8930859bba9be047a6dbcbc6007b651aab2425e3ac69398542d2bb29080b0",
+        "ad3ce79b93e3bccd8fe295b035cda23935db7ff78972d002649fae37361ba775",
+        "834c945fa843d149a0b8cf49e9ba53fd718b45ebeb591c5900e227bcca46e8ad",
+        "0db20223ca8f4434d5b82a9e21d56b447df33d328dd8a79b26424e43d831ffad",
+        "06c13c3d1cc9f80e020a9777c8c18d81c327a79326a8f21fa2f5c9a2a7503d2a",
+        "a2102d1e8664b9a657f8e9c63c3d8ccf0999eb6d553d3ed999b167f2e16ee64e",
+        "69afd0deaef9aad02167dc204ab3215c11517327c46daab6166b7e674be8ecf7",
+        "bf18bf73c26049c6129f7c7e79babb7cec2d318c1262347bdb6abc77ec444372",
+        "dee44bd1b50f48db7594b261d300776e9e0dbcc386c9cb6bc76d5cc825afe983",
+        "3cde08fc3e18a73c1b92504342d5f8f2d7eccc75507fca140f7ac24905609227",
+        "9aa3eeb480d61ece9395c6ffafbdde718eecf6d4f6344b602e34f3282ba16987",
+        "b0418aed3df0d200d680d3066754acb7f86889e2ce246f50985b09487e447ca4",
+        "18bae9585b423b5613a08406e309d884e0487fa48eed36c085e6ba4de73a0183",
+        "5c741eb418ce51513ebdee5f9aa25e811af8304a37066a365f36fd4098542c68",
+        "5e1202d7631dfffcb4e2947d4444dd676d3e2f21a4018e34efc9b331a7e10583",
+        "e687905728d498fe0179b5baae5f9ea464471267e2ca29aeb0552d0f42a2a4ee",
+        "50632a6da716eda1151015701859c71e5129c130f0a936e777d8cfd25e8105a3",
+        "35cc6e4214d2f51747bf2df658ff71f318490cbc919c5b5426979af9d290e37a",
+        "09f5c5a904dda73d401f6f1b103e875c03445c4424283c8f38d3bb6d37a14bdd",
+        "b3a5d36b62da62a271e427c72bf4ab877037a92853943f3161197ab45b18dd5e",
+        "e579dcb289891f0aed9814a2f84dbc4c857806e85b35a6e1ecd9586e563d907d",
+        "f9800819a10e3f2463017d1be93fe77221d18d052ea90b21a95c63a8a0bd5439",
+        "7bc68d6bca17fb355ea9ea2066a0baa1b12f7a15622c8a9f5e6cb9c6f68970a0",
+        "d5d03a262f8f0d51fdccb5e647667fef26d27f1beb7054d52d988ceb1b6674ee",
+        "cdcb739c44714acd12c48edbd10b2815294142ad5197d438aa544bff2468a405",
+        "fab7da8a0f1b6fa13a1cf231c771b2082fe07b8d52e3343262a604be5e67b652",
+                           "c869218c62b5819e72387c836c0a792e77f87c92355009e23a06b6724fcde102"},
+}
+
+
+def encode(value):
+    return (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode()
+
+
+def replace(path, data, previous=None):
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=".role-stage-")
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if previous is not None:
+            require(path.read_bytes() == previous, f"concurrent edit; retry: {path}")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def pin(path, field, *, directory=None):
+    real = path.resolve(strict=True)
+    ref = {field: str(real), "sha256": hashlib.sha256(real.read_bytes()).hexdigest()}
+    if field == 'path':
+        require(directory is not None, 'skill pins require an immutable snapshot destination')
+        return freeze_ref(directory, ref)
+    return ref
+
+
+def import_role(provider, alias, selected, saved, role_dir, directory):
+    cmd = alias["command"]
+    require(alias.get("extends") == "codex" and len(cmd) >= 3 and cmd[2] == selected
+            and Path(cmd[1]).resolve() == role_dir / "role-catalog.cjs",
+            f"unrecognized existing role bridge: {provider}")
+    require((len(cmd) - 3) % 2 == 0, f"invalid legacy command: {provider}")
+    microsoft = {}
+    for flag, setting in zip(cmd[3::2], cmd[4::2]):
+        require(flag == "-c", f"unsupported legacy flag: {provider}")
+        entries = tomllib.loads(setting)["mcp_servers"]
+        require(len(entries) == 1, f"ambiguous legacy MCP policy: {provider}")
+        name, entry = next(iter(entries.items()))
+        if entry == {"enabled": False}:
+            continue
+        require(selected == "gameplay" and name == "microsoft-learn" and
+                set(entry) <= {"url", "enabled_tools"} and not (microsoft.keys() & entry.keys()),
+                f"review legacy MCP setting manually: {provider}")
+        microsoft.update(entry)
+    if microsoft:
+        require(set(microsoft) == {"url", "enabled_tools"}
+                and microsoft["url"] == "https://learn.microsoft.com/api/mcp"
+                and isinstance(microsoft["enabled_tools"], list)
+                and all(tool in {"microsoft_docs_search", "microsoft_docs_fetch", "microsoft_code_sample_search"}
+                        for tool in microsoft["enabled_tools"]), "unrecognized Microsoft Learn grant")
+    return [pin(Path.home() / skill, "path", directory=directory) for skill in saved[selected]], microsoft
+
+
+def profile_check(config, roles):
+    for provider, role in roles.items():
+        matches = [p for p in config["daemon"]["agentProfiles"]
+                   if p["provider"] == provider or p["id"] == role["profile"]]
+        require(len(matches) == 1 and (matches[0]["id"], matches[0]["provider"]) == (role["profile"], provider),
+                f"missing or ambiguous saved profile: {provider}")
+        require(config["agents"]["providers"][provider].get("extends") == "codex",
+                f"provider does not extend Codex: {provider}")
+
+
+def bundle(directory):
+    changes = []
+    for item in FILES:
+        path = directory / "bundle" / item
+        desired = (ROOT / item).read_bytes()
+        current = path.read_bytes() if path.exists() else None
+        if current == desired:
+            continue
+        require(current is None or hashlib.sha256(current).hexdigest() in PREVIOUS_FILES.get(item, ()),
+                f"different installed program; review update: {path}")
+        changes.append((path, desired, current))
+    python = directory / "editor-python"
+    if python.is_symlink():
+        require(python.resolve() == Path(sys.executable).resolve(), "editor Python interpreter has changed")
+    else:
+        require(not python.exists(), f"unexpected existing file: {python}")
+        python.symlink_to(sys.executable)
+    for path, desired, current in changes:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        replace(path, desired, current)
+
+
+def runtime_is_current(directory):
+    """A daemon reopen can run while a profile editor holds the installation lock."""
+    bundle_path = directory / "bundle"
+    if not all((directory / name).is_file() for name in ("policy.json", "sources.json")):
+        return False
+    python = directory / "editor-python"
+    if not python.is_symlink() or python.resolve() != Path(sys.executable).resolve():
+        return False
+    for item in FILES:
+        target = bundle_path / item
+        if not target.is_file() or target.resolve() != target:
+            return False
+        if ROOT != bundle_path and target.read_bytes() != (ROOT / item).read_bytes():
+            return False
+    return True
+
+
+def bootstrap(directory, cfg):
+    policy = directory / "policy.json"
+    if not policy.exists():
+        providers = cfg.get("agents", {}).get("providers", {})
+        wired = any(isinstance(v.get("command"), list) and str(policy) in v["command"]
+                    for v in providers.values())
+        require(not wired and not (directory / "previous-commands.json").exists()
+                and not (directory / ".profile-transaction").exists(),
+                "已有受管角色记录但策略缺失，请恢复原 policy.json")
+        codex = shutil.which("codex")
+        require(codex and os.path.isabs(codex), "Paseo 主机的 PATH 中缺少 Codex CLI")
+    bundle(directory)
+    if not policy.exists():
+        replace(policy, encode({"version": 1, "codex": codex, "roles": {}}))
+    if not (directory / "sources.json").exists():
+        replace(directory / "sources.json", encode([]))
+
+
+def prepare(home, directory, cfg):
+    bundle(directory)
+    policy = directory / "policy.json"
+    if not policy.exists():
+        role_dir = (home / "role-tools/skill-visibility-v1").resolve(strict=True)
+        saved = load_json((role_dir / "roles.json").read_bytes())
+        roles = {}
+        for provider, (profile, selected) in ROLES.items():
+            skills, server = import_role(provider, cfg["agents"]["providers"][provider], selected, saved, role_dir, directory)
+            mcp = {}
+            if server:
+                source = directory / "microsoft-learn.json"
+                desired = encode({"microsoft-learn": server})
+                if source.exists():
+                    require(source.read_bytes() == desired, f"review existing MCP source: {source}")
+                else:
+                    replace(source, desired)
+                mcp["microsoft-learn"] = pin(source, "source")
+            roles[provider] = {"profile": profile, "skills": skills, "mcp": mcp}
+        profile_check(cfg, roles)
+        codex = shutil.which("codex")
+        require(codex, "Codex CLI not on PATH")
+        old_commands = {p: cfg["agents"]["providers"][p]["command"] for p in roles}
+        backup = directory / "previous-commands.json"
+        if backup.exists():
+            require(load_json(backup.read_bytes()) == old_commands, "existing rollback commands differ")
+        else:
+            replace(backup, encode(old_commands))
+        replace(policy, encode({"version": 1, "codex": codex, "roles": roles}))
+    migrate_snapshots(home, apply=True, locked=True)
+    if not (directory / 'sources.json').exists():
+        replace(directory / 'sources.json', encode([]))
+    before = policy.read_bytes()
+    saved_policy = load_json(before)
+    roles = saved_policy["roles"]
+    games = {"gamedev-" + k for k in ("lead", "design", "gameplay", "presentation", "unit", "qa", "build")}
+    for role in roles.values():
+        if role["profile"] in games:
+            role.setdefault("category", "游戏开发")
+    profile_check(cfg, roles)
+    for provider in roles:
+        Policy(policy, provider)
+    if saved_policy != load_json(before):
+        replace(policy, encode(saved_policy), before)
+    print("Policy:", policy)
+    print("Plugin directory:", directory / "bundle")
+
+
+def bindings(home, directory, cfg, raw, restore):
+    policy = directory / "policy.json"
+    backup = directory / "previous-commands.json"
+    if restore:
+        require(backup.is_file(), "no saved rollback commands")
+        roles = load_json(backup.read_bytes())
+    else:
+        roles = load_json(policy.read_bytes())["roles"]
+        profile_check(cfg, roles)
+    current = cfg["agents"]["providers"]
+    launcher = directory / "bundle/launcher/main.py"
+    require(restore or launcher.is_file(), "run prepare before binding")
+    previous_bytes = backup.read_bytes() if backup.exists() else None
+    previous = load_json(previous_bytes) if previous_bytes is not None else {}
+    for provider in roles.keys() - previous.keys():
+        # New aliases with a plain native command have no CLI policy flags to lose.
+        # More complex aliases require an administrator-reviewed migration of the command.
+        cmd = current[provider].get("command")
+        codex = Policy(policy, provider).codex
+        require(isinstance(cmd, list) and len(cmd) == 1 and Path(cmd[0]).resolve() == Path(codex).resolve(),
+                f"cannot automatically migrate custom command: {provider}")
+        previous[provider] = cmd
+    if not restore and (previous_bytes is None or previous != load_json(previous_bytes)):
+        replace(backup, encode(previous), previous_bytes)
+    for provider in roles:
+        if not restore:
+            Policy(policy, provider)
+        command = [sys.executable, str(launcher), str(policy), provider]
+        actual = current[provider]["command"]
+        same_launcher = (len(actual) == 4 and actual[1:] == command[1:] and
+                         Path(actual[0]).resolve() == Path(command[0]).resolve())
+        require(actual == previous[provider] or same_launcher,
+                f"provider command changed independently: {provider}")
+        current[provider]["command"] = previous[provider] if restore else command
+    if load_json(raw) != cfg:
+        replace(home / "config.json", encode(cfg), raw)
+    print("Restored role commands." if restore else "Bound role commands.")
+    print("Reload the same Paseo daemon to apply.")
+
+
+def migrate(home, directory, cfg, raw):
+    """Adopt existing saved Codex roles and their explicit grants before rebinding."""
+    migrate_snapshots(home, apply=True, locked=True)
+    policy_path = directory / "policy.json"
+    prior = policy_path.read_bytes()
+    policy = load_json(prior)
+    backup = directory / "previous-commands.json"
+    old = backup.read_bytes()
+    commands = load_json(old)
+    bridge = home / "role-tools/skill-visibility-v1"
+    skills = load_json((bridge / "roles.json").read_bytes())
+    for profile in cfg["daemon"]["agentProfiles"]:
+        provider = profile["provider"]
+        if provider in policy["roles"]:
+            continue
+        alias = cfg["agents"]["providers"][provider]
+        cmd = alias["command"]
+        require(alias.get("extends") == "codex" and len(cmd) >= 3 and
+                Path(cmd[1]).resolve() == (bridge / "role-catalog.cjs").resolve()
+                and cmd[2] in skills and (len(cmd) - 3) % 2 == 0,
+                f"review unrecognized role bridge: {provider}")
+        role = {"profile": profile["id"], "category": "游戏开发", "skills": [pin(Path.home() / path, "path", directory=directory) for path in skills[cmd[2]]], "mcp": {}}
+        entries = {}
+        for flag, setting in zip(cmd[3::2], cmd[4::2]):
+            require(flag == "-c", f"unrecognized legacy argument: {provider}")
+            parsed = tomllib.loads(setting)
+            if set(parsed) == {"shell_environment_policy"}:
+                module = alias.get("env", {}).get("PLAYWRIGHT_MODULE")
+                require(module and parsed == {"shell_environment_policy": {"set": {"PLAYWRIGHT_MODULE": module}}}
+                        and Path(module).is_absolute() and Path(module).is_dir(), f"review shell setting: {provider}")
+                role["playwrightModule"] = module
+                continue
+            require(set(parsed) == {"mcp_servers"} and len(parsed["mcp_servers"]) == 1,
+                    f"review legacy MCP argument: {provider}")
+            name, fields = next(iter(parsed["mcp_servers"].items()))
+            entry = entries.setdefault(name, {})
+            require(isinstance(fields, dict) and not (entry.keys() & fields.keys()), f"duplicate MCP field: {name}")
+            entry.update(fields)
+        for name, entry in entries.items():
+            if entry == {"enabled": False}:
+                continue
+            if name == "node_repl" and entry == {"enabled": True, "enabled_tools": ["js"]}:
+                user_home = alias.get("env", {}).get("CODEX_HOME") or os.environ.get("CODEX_HOME") or Path.home() / ".codex"
+                source = (Path(user_home) / "config.toml").resolve(strict=True)
+                signed = definition_bytes(source, source.read_bytes(), name)
+                role["mcp"][name] = {"source": str(source), "sha256": hashlib.sha256(signed).hexdigest(),
+                                     "scope": "definition", "limit": entry["enabled_tools"]}
+            else:
+                require(name == "chrome-devtools" and set(entry) == {"command", "args", "enabled_tools"},
+                        f"review explicit MCP before migration: {provider} / {name}")
+                source = directory / "chrome-devtools.json"
+                data = encode({name: entry})
+                require(not source.exists() or source.read_bytes() == data, f"existing source differs: {source}")
+                if not source.exists():
+                    replace(source, data)
+                role["mcp"][name] = pin(source, "source")
+        require(provider not in commands or commands[provider] == cmd, f"rollback command differs: {provider}")
+        commands[provider] = cmd
+        policy["roles"][provider] = role
+    profile_check(cfg, policy["roles"])
+    data = encode(policy)
+    with tempfile.NamedTemporaryFile(dir=directory) as staged:
+        staged.write(data)
+        staged.flush()
+        for provider in policy["roles"]:
+            Policy(staged.name, provider)
+    # Backups and policies precede binding. Re-running recovers an interrupted migration.
+    if commands != load_json(old):
+        replace(backup, encode(commands), old)
+    if policy != load_json(prior):
+        replace(policy_path, data, prior)
+    bindings(home, directory, cfg, raw, False)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["bootstrap", "prepare", "bind", "migrate", "restore", "trust-paseo-skills"])
+    parser.add_argument("--home", type=Path, default=Path.home() / ".paseo")
+    parser.add_argument("--paseo-app", type=Path, default=Path("/Applications/Paseo.app"),
+                        help="Trusted local Paseo Desktop app for bundled skill updates (macOS)")
+    args = parser.parse_args()
+    home = args.home.resolve(strict=True)
+    directory = home / "role-allowlist"
+    directory.mkdir(mode=0o700, exist_ok=True)
+    require(directory.resolve() == directory and not directory.stat().st_mode & 0o022, "untrusted policy directory")
+    if args.action == "bootstrap" and runtime_is_current(directory):
+        return
+    with (directory / ".install.lock").open("a") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        raw = (home / "config.json").read_bytes()
+        cfg = load_json(raw)
+        if args.action == "bootstrap":
+            bootstrap(directory, cfg)
+        elif args.action == "trust-paseo-skills":
+            enable_paseo_skills(directory, args.paseo_app, Path.home() / ".agents/skills")
+            changed = refresh_paseo_skills(directory, locked=True)
+            print("Trusted Paseo app:", args.paseo_app)
+            print("Refreshed skills:", len(changed))
+        elif args.action == "prepare":
+            refresh_paseo_skills(directory, locked=True)
+            prepare(home, directory, cfg)
+        elif args.action == "migrate":
+            migrate(home, directory, cfg, raw)
+        else:
+            bindings(home, directory, cfg, raw, args.action == "restore")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (Denied, ValueError, OSError, TypeError, KeyError) as exc:
+        sys.exit(str(exc) if isinstance(exc, Denied) else f"Invalid installation input ({type(exc).__name__}): check config, existing role bridge and source files")

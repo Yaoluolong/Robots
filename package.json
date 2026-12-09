@@ -1,0 +1,33 @@
+{
+  "name": "paseo-codex-role-allowlist",
+  "version": "1.8.0",
+  "private": true,
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "python3 -m unittest discover -s tests && node --test tests/*.cjs"
+  },
+  "devDependencies": {
+    "@getpaseo/plugin": "0.18.2",
+    "@tanstack/react-query": "^5.90.11",
+    "@types/node": "22.15.30",
+    "@types/react": "^19.2.17",
+    "@types/react-native": "^0.72.8",
+    "typescript": "5.9.3"
+  },
+  "description": "Manage Codex roles, source-bound Skills and MCP grants, and workspace teams in Paseo.",
+  "files": [
+    "paseo-plugin.json",
+    "index.client.tsx",
+    "index.server.ts",
+    "client/",
+    "server/",
+    "shared/",
+    "launcher/*.py",
+    "tools/*.py",
+    "skills/",
+    "assets/",
+    "OVERVIEW.md",
+    "OVERVIEW.zh-CN.md",
+    "tsconfig.json"
+  ]
+}
