@@ -13,7 +13,7 @@ mod._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
 }).outputText, filename);
 const {createReportDelivery} = mod.exports;
 
-function fixture() {
+function fixture(language) {
   const metadata={}, sent=new Map();
   let delivery=createReportDelivery(), dropResponse=false;
   const workspace={id:'w', refresh:async()=>({metadata:structuredClone(metadata)}),
@@ -24,9 +24,9 @@ function fixture() {
     if (dropResponse) {dropResponse=false;throw Error('lost response');}
   }};
   return {sent, metadata, leader, loseAck(){dropResponse=true},reload(){delivery=createReportDelivery()},
-    report:(turnId,text,options={})=>delivery.receive({workspace,leader},{turnId,text,memberId:'member',profile:'qa',
+    report:(turnId,text,options={})=>delivery.receive({workspace,leader,language},{turnId,text,memberId:'member',profile:'qa',
       task:'test',outcome:{kind:'completed'},...options}),
-    finish:(...ids)=>delivery.leaderFinished({workspace,leader},structuredClone(metadata),new Set(ids)),
+    finish:(...ids)=>delivery.leaderFinished({workspace,leader,language},structuredClone(metadata),new Set(ids)),
     last:()=>[...sent.keys()].at(-1)};
 }
 
@@ -67,4 +67,13 @@ test('a held native receipt blocks flushing until drained, while user-owned queu
   await f.report('2','beta');await f.finish();assert.equal(f.sent.size,1);
   items.shift();await f.finish();assert.equal(f.sent.size,2);
   assert.deepEqual(items,[{id:'user-note'}]);
+});
+
+
+test('English reports combine pending updates and preserve member-written text', async()=>{
+  const f=fixture("en");
+  await f.report("a","用户写的文字");
+  assert.match(f.sent.get(f.last()), /Member report \(qa, Turn completed\).*用户写的文字/s);
+  await f.report("b","Beta"); await f.report("c","Gamma"); await f.finish(f.last());
+  assert.match(f.sent.get(f.last()), /2 updates combined.*Beta.*Gamma/s);
 });

@@ -1,3 +1,4 @@
+import { diagnostic } from "../shared/diagnostics";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -10,7 +11,7 @@ const teamKey = "robots.team";
 const leaderKey = "robots.leaderAgent";
 const leadTag = "robots.lead";
 const memberTag = "robots.member";
-const teamSchema = z.object({lead:z.string().min(1)});
+const teamSchema = z.object({lead:z.string().min(1), language:z.enum(["en","zh-CN"]).optional()});
 const assignment = z.object({profile:z.string().min(1), key:z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),
   task:z.string().trim().min(1).max(12000)}).strict();
 
@@ -62,13 +63,20 @@ async function isCodexProvider(home:string, provider:string) {
   }
 }
 
-function leadInstructions(roles:Role[], lead:Role) {
+function leadInstructions(roles:Role[], lead:Role, language:unknown) {
   const members = roles.filter(p=>p.id!==lead.id && p.category===lead.category && !p.issue);
+  const roster = JSON.stringify(members.map(p=>({id:p.id,name:p.name,responsibility:(p.notes || p.systemPrompt || "").slice(0,320)})));
+  if (language === "en") return [
+    "You lead this workspace. Agree on goals, deliverables, scope and acceptance criteria with the user. For games, clarify the core gameplay, platform and playable scope. Ask and wait for an answer when the scope is unclear.",
+    "Choose members from your category, assign implementation, coordinate dependencies and verify their reports against the workspace. Follow up on gaps. Deliver the results and instructions for running them to the user.",
+    "To delegate, end your final reply with a separate Markdown code block tagged robots-task. Use a JSON object with profile (the exact member ID), key (a unique English task identifier) and task (the goal, scope, acceptance criteria and what to report). Assign one task at a time and wait for its report before assigning dependent work. Follow up with the same key and profile. Choose a new key to change members. After a failed dispatch, check the receipt before retrying. An idle status alone does not justify a retry. Omit the block for normal answers and final delivery.",
+    "Available members: " + roster,
+  ].join("\n");
   return [
     "你是该工作区的负责人。先与用户对齐目标、交付物、范围与验收标准。游戏项目应确认核心玩法、目标平台以及可试玩的范围。范围未明确时先提问，等待用户回复。",
     "目标对齐后，你负责选择同分类的成员，安排具体实施、协调依赖、审查成员汇报，并在工作区核实产物和验收结果。成员完成后你会收到回报；有缺口时继续分工，完成后向用户提供运行方式和交付物。",
     "通过本插件分配工作：在最终回复的末尾单独输出一个以 robots-task 为语言标记的 Markdown 代码块。内容为 JSON 对象，字段 profile 是下列成员的精确 ID，key 为此任务唯一的英文标识，task 是目标、范围、验收条件与需回报的内容。每次交付一个任务，等回报再安排依赖它的任务。同一任务续派使用相同 key 和 profile，插件向原成员排队发送新消息；切换成员使用新 key。派发失败时先核对消息是否已被接受，避免仅因界面 idle 重复安排。普通问答和最终交付时不输出此块。",
-    "成员清单：" + JSON.stringify(members.map(p=>({id:p.id,name:p.name,responsibility:(p.notes || p.systemPrompt || "").slice(0,320)}))),
+    "成员清单：" + roster,
   ].join("\n");
 }
 
@@ -80,22 +88,23 @@ export function registerTeam(server:PluginServerContext, home:string) {
     if (!setting) return;
     const team = teamSchema.parse(setting);
     const lead = (await roster(home)).find(p=>p.id===team.lead);
-    if (!lead) throw new Error("团队负责人已删除或未绑定");
-    if (lead.issue) throw new Error("负责人配置不可用：" + lead.issue);
+    if (!lead) throw new Error(team.language === "en" ? "The team lead was deleted or its launcher is unbound." : "团队负责人已删除或未绑定");
+    if (lead.issue) throw new Error(diagnostic("负责人配置不可用：" + lead.issue, team.language ?? "zh-CN"));
     return {...request,metadata:{...request.metadata,[teamKey]:team,
       "robots.autoLead":!request.agent && !request.firstAgentContext, [leaderKey]:null}};
   });
   const workspaceCreated = server.addHook("workspace.create.after",async ({workspace},{paseo})=>{
     if (!workspace.metadata[teamKey] || workspace.metadata["robots.autoLead"]!==true) return;
-    const {lead} = teamSchema.parse(workspace.metadata[teamKey]);
+    const {lead,language} = teamSchema.parse(workspace.metadata[teamKey]);
     const role=(await roster(home)).find(p=>p.id===lead);
-    if (!role) throw new Error("负责人已删除");
+    if (!role) throw new Error(language === "en" ? "The team lead was deleted." : "负责人已删除");
     await paseo.workspaces.ref(workspace.id).agents.create({idempotencyKey:"robots-lead-"+workspace.id,
-      title:role.name,config:{provider:role.provider+(role.model?"/"+role.model:"")}, metadata:{[leadTag]:lead}});
+      title:role.name,config:{provider:role.provider+(role.model?"/"+role.model:"")}, metadata:{[leadTag]:lead,"robots.language":language ?? "zh-CN"}});
   });
   const agentBefore=server.addHook("agent.create.before",async ({request},{paseo})=>{
     const configured = (await roster(home)).find(p=>p.provider===request.config.provider.split("/")[0]);
-    if (configured?.issue) throw new Error(configured.name + "配置不可用：" + configured.issue);
+    if (configured?.issue) throw new Error(request.metadata?.["robots.language"] === "en"
+      ? configured.name + ": " + diagnostic(configured.issue, "en") : configured.name + "配置不可用：" + configured.issue);
     const workspace=request.workspaceId && !request.metadata?.[memberTag]
       ? await paseo.workspaces.ref(request.workspaceId).refresh() : undefined;
     const meta=workspace?.metadata;
@@ -105,17 +114,17 @@ export function registerTeam(server:PluginServerContext, home:string) {
       }
       return;
     }
-    const {lead}=teamSchema.parse(meta[teamKey]);
+    const {lead,language}=teamSchema.parse(meta[teamKey]);
     const roles=await roster(home);
     const role=roles.find(p=>p.id===lead);
-    if (!role) throw new Error("负责人已删除，请选择其他 Robot");
+    if (!role) throw new Error(language === "en" ? "The lead was deleted. Select another Robot." : "负责人已删除，请选择其他 Robot");
     const profile = nativeProfile(role);
     if (request.config.provider === profile.provider) {
       profile.model = request.config.model ?? profile.model;
       profile.thinkingOptionId = request.config.thinkingOptionId ?? profile.thinkingOptionId;
     }
     return {...request,config:{cwd:request.config.cwd,...profile,modeId:request.config.modeId ?? profile.modeId,title:role.name},
-      metadata:{...request.metadata,[leadTag]:lead}};
+      metadata:{...request.metadata,[leadTag]:lead,"robots.language":language ?? "zh-CN"}};
   });
   const agentCreated=server.addHook("agent.create.after",async ({agent},{paseo})=>{
     if (!agent.workspaceId || !agent.metadata[leadTag] || agent.parentAgentId) return;
@@ -133,7 +142,9 @@ export function registerTeam(server:PluginServerContext, home:string) {
     const leadId=meta[leaderKey];
     const leadHandle=paseo.agents.ref(leadId);
     const roles=await roster(home);
-    const lead=roles.find(p=>p.id===teamSchema.parse(meta[teamKey]).lead);
+    const team = teamSchema.parse(meta[teamKey]);
+    const english = team.language === "en";
+    const lead=roles.find(p=>p.id===team.lead);
     if (!lead) return;
     const isMember=typeof agent.metadata[memberTag]==="string";
     if (isMember ? agent.parentAgentId!==leadId : agent.id!==leadId || agent.provider!==lead.provider) return;
@@ -149,7 +160,7 @@ export function registerTeam(server:PluginServerContext, home:string) {
     const last=entries.map(e=>e.item).filter(i=>i.type==="assistant_message").at(-1);
     const text=last?.type==="assistant_message" ? last.text.trim() : "";
     const receipts=new Set(entries.flatMap(({item})=>item.type==="user_message" && item.clientMessageId ? [item.clientMessageId] : []));
-    const scope={workspace,leader:leadHandle};
+    const scope={workspace,leader:leadHandle,language:team.language};
     if (isMember) {
       const task=agent.metadata["robots.taskKey"];
       const reason=outcome.kind==="failed" ? dispatchError(outcome.error.message) :
@@ -169,24 +180,24 @@ export function registerTeam(server:PluginServerContext, home:string) {
     if (!match) return;
     let task;
     try { task=assignment.parse(JSON.parse(match[1])); }
-    catch { await notice("任务未派发：请检查 robots-task 的 profile、key、task 字段。"); return; }
+    catch { await notice(english ? "Task not dispatched. Check the profile, key and task fields in robots-task." : "任务未派发：请检查 robots-task 的 profile、key、task 字段。"); return; }
     const member=roles.find(p=>p.id===task.profile && p.id!==lead.id && p.category===lead.category);
-    if (!member) { await notice("任务未派发：成员已删除、不是同一分类或为负责人自己。请重新选择。"); return; }
-    if (member.issue) { await notice("任务未派发：" + member.name + "配置不可用。" + member.issue); return; }
+    if (!member) { await notice(english ? "Choose a member from the lead’s category. The member must exist and be different from the lead." : "任务未派发：成员已删除、不是同一分类或为负责人自己。请重新选择。"); return; }
+    if (member.issue) { await notice(english ? "Task not dispatched. " + member.name + ": " + diagnostic(member.issue, "en") : "任务未派发：" + member.name + "配置不可用。" + member.issue); return; }
     try {
-      await dispatchTask({paseo,workspaceId:agent.workspaceId,leadId,turnId,task,
+      await dispatchTask({paseo,workspaceId:agent.workspaceId,leadId,turnId,task,language:team.language,
         create:{title:member.name+" · "+task.key,
           config:{...nativeProfile(member),provider:member.provider+(member.model?"/"+member.model:""),options:member.options ?? member.featureValues,
-            systemPrompt:(member.systemPrompt ?? "")+"\n你是该工作区的实施成员。根据分配的任务实际完成项目工作，汇报修改、验证及阻塞，由负责人汇总。"}}});
+            systemPrompt:(member.systemPrompt ?? "")+(english ? "\nYou implement the assigned task in this workspace. Report changes, verification and blockers to the team lead." : "\n你是该工作区的实施成员。根据分配的任务实际完成项目工作，汇报修改、验证及阻塞，由负责人汇总。")}}});
     } catch (error) {
       const detail=dispatchError(error);
       console.error("[Robots] 任务派发失败："+detail);
-      await notice("成员任务派发未确认："+member.name+"。"+detail+"。请先核对该派发消息是否已被接受；idle 也可能表示上一回合已完成。不要仅因状态 idle 反复重试。");
+      await notice(english ? "Delivery to " + member.name + " is unconfirmed. " + diagnostic(detail, "en") + " Check the message receipt before retrying. An idle status can mean the previous turn finished." : "成员任务派发未确认："+member.name+"。"+detail+"。请先核对该派发消息是否已被接受；idle 也可能表示上一回合已完成。不要仅因状态 idle 反复重试。");
     }
   });
   return {close(){before();workspaceCreated();agentBefore();agentCreated();completed();},
-    async instructions(provider:string, profile:unknown) {
+    async instructions(provider:string, profile:unknown, language?:unknown) {
       const roles=await roster(home);const lead=roles.find(p=>p.id===profile && p.provider===provider);
-      return lead ? leadInstructions(roles,lead) : undefined;
+      return lead ? leadInstructions(roles,lead,language) : undefined;
     }};
 }

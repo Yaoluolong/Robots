@@ -18,16 +18,20 @@ const record = z.object({
 type RecordState = z.infer<typeof record>;
 const labels = {completed:"回合完成", failed:"执行失败", canceled:"执行已取消"};
 
-function body(s:RecordState) {
+const englishLabels = {completed:"Turn completed", failed:"Execution failed", canceled:"Execution canceled"};
+
+function body(s:RecordState, language?:string) {
+  const english = language === "en";
+  const status = english ? englishLabels : labels;
   const budget = Math.floor(10000 / s.pending.length);
-  const parts = s.pending.map(e=>labels[e.kind]+"\n"+(e.text.length>budget?"…"+e.text.slice(-budget):e.text));
-  const heading = s.count===1 ? labels[s.pending[0].kind] : "合并 "+s.count+" 次更新";
-  const omitted = s.count>s.pending.length ? "\n较早的更新可在成员会话中查看。" : "";
-  return `成员任务回报（${s.profile}，${heading}）\n任务 ${s.task}\n` +
+  const parts = s.pending.map(e=>status[e.kind]+"\n"+(e.text.length>budget?"…"+e.text.slice(-budget):e.text));
+  const heading = s.count===1 ? status[s.pending[0].kind] : english ? s.count+" updates combined" : "合并 "+s.count+" 次更新";
+  const omitted = s.count>s.pending.length ? (english ? "\nEarlier updates are available in the member’s chat." : "\n较早的更新可在成员会话中查看。") : "";
+  return (english ? `Member report (${s.profile}, ${heading})\nTask ${s.task}\n` : `成员任务回报（${s.profile}，${heading}）\n任务 ${s.task}\n`) +
     (s.count===1 ? s.pending[0].text : parts.join("\n\n")) + omitted;
 }
 
-type Scope = {workspace:Workspace; leader:Leader};
+type Scope = {workspace:Workspace; leader:Leader; language?:string};
 type Update = {memberId:string; profile:string; task:string; turnId:string; assignment?:string;
   text:string; outcome:PluginTurnOutcome};
 
@@ -46,7 +50,7 @@ export function createReportDelivery() {
     if (s.awaiting || (!s.pending.length && !s.sending)) return;
     if (!s.sending) {
       const last = s.pending.at(-1)!;
-      s.sending={id:"robots-report-"+hash(key+"\0"+last.turnId), body:body(s)};
+      s.sending={id:"robots-report-"+hash(key+"\0"+last.turnId), body:body(s,scope.language)};
       s.pending=[]; s.count=0;
       await save(scope,key,s);
     }
@@ -71,7 +75,7 @@ export function createReportDelivery() {
         if (s.lastKind!==status && (text || status!=="completed")) s.seen=[];
         const fingerprint=hash(status+"\0"+text);
         if ((text || status!=="completed") && !s.seen.includes(fingerprint)) {
-          s.pending.push({turnId:u.turnId,kind:status,text:text.slice(-10000) || labels[status]});
+          s.pending.push({turnId:u.turnId,kind:status,text:text.slice(-10000) || (scope.language === "en" ? englishLabels : labels)[status]});
           // Keep recent detail and the latest failure/cancellation while bounding workspace metadata.
           if (s.pending.length>6) {
             const drop=s.pending.findIndex((e,i)=>i<s.pending.length-1 &&

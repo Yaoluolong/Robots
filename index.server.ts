@@ -52,7 +52,7 @@ export default function contribute(server: PluginServerContext) {
       throw new Error("Conflicting launch wrap for " + provider);
     }
     await ensureRuntime(context);
-    const instructions = request.metadata?.["robots.lead"] ? await team.instructions(provider,request.metadata["robots.lead"]) : undefined;
+    const instructions = request.metadata?.["robots.lead"] ? await team.instructions(provider,request.metadata["robots.lead"],request.metadata["robots.language"]) : undefined;
     return {
       ...request,
       ...(instructions && !request.appendSystemPrompt?.includes(instructions) ? {appendSystemPrompt:[...(request.appendSystemPrompt ?? []),instructions]} : {}),

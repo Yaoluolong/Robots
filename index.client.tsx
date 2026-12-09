@@ -1,3 +1,4 @@
+import { messages } from "./client/messages";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { NewTeam } from "./client/NewTeam";
@@ -17,7 +18,7 @@ export default function contribute(client: PluginClientContext) {
     Component: () => <SidebarRow icon="Bot" onPress={() => client.openSettings("permissions")} />,
   });
   const removeCommand = client.addCommandCenterItem({
-    id: "edit-role-permissions", title: "Robots · 管理角色与技能", icon: "Bot", context: "global",
+    id: "edit-role-permissions", title: messages.message("command"), icon: "Bot", context: "global",
     onSelect: ({ openSettings }) => openSettings("permissions"),
   });
   const removeFilter = registerRobotModelFilter(client);

@@ -36,6 +36,7 @@ export function TeamRowLayout() {
 
 
 type DropdownProps = {
+  title:string;
   anchor: RefObject<ComponentRef<typeof View> | null>;
   onClose: () => void;
   children: ReactNode;
@@ -50,7 +51,7 @@ const SEARCH_STYLE = `
   border: none !important;
 }`;
 
-function DesktopRoleDropdown({anchor, onClose, children}: DropdownProps) {
+function DesktopRoleDropdown({anchor, onClose, children, title}: DropdownProps) {
   const panel = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   useLayoutEffect(() => { close.current = onClose; }, [onClose]);
@@ -103,7 +104,7 @@ function DesktopRoleDropdown({anchor, onClose, children}: DropdownProps) {
     };
   }, [anchor]);
   return createElement("div", {
-    ref:panel, popover:"manual", role:"dialog", "aria-label":"选择负责人", "data-robots-lead-dropdown":"",
+    ref:panel, popover:"manual", role:"dialog", "aria-label":title, "data-robots-lead-dropdown":"",
     style:{position:"fixed", inset:"auto", margin:0, padding:0, border:0, background:"transparent",
       maxWidth:"none", maxHeight:"calc(100dvh - 24px)", overflow:"auto", borderRadius:10,
       boxShadow:"0 8px 28px rgba(0,0,0,0.28)"},
@@ -112,6 +113,6 @@ function DesktopRoleDropdown({anchor, onClose, children}: DropdownProps) {
 
 export function RoleDropdown(props: DropdownProps) {
   if (Platform.OS === "web") return createElement(DesktopRoleDropdown, props);
-  return createElement(Modal, {title:"选择负责人", open:true, onOpenChange:open => {if (!open) props.onClose();},
+  return createElement(Modal, {title:props.title, open:true, onOpenChange:open => {if (!open) props.onClose();},
     children:createElement(Modal.Content, {scrollable:false, contentContainerStyle:{padding:0, gap:0}, children:props.children})});
 }

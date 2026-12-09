@@ -1,3 +1,5 @@
+import { useRobotText } from "./messages";
+import { diagnostic } from "../shared/diagnostics";
 import { useRef, useState, type ComponentRef } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Icon, ScrollView, SettingsRow, TextInput } from "@getpaseo/plugin/client/ui";
@@ -11,6 +13,7 @@ export function RolePicker({roles, value, disabled, colors, onSelect}: {
   roles: Role[]; value: string; disabled: boolean; colors: PluginTheme["colors"];
   onSelect: (id: string) => void;
 }) {
+  const {t, locale} = useRobotText();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [expanded, setExpanded] = useState(new Map<string, boolean>());
@@ -34,10 +37,10 @@ export function RolePicker({roles, value, disabled, colors, onSelect}: {
     trigger.current?.focus();
     onSelect(id);
   }
-  const label = selected ? selected.category + " · " + selected.name : value ? "请选择负责人" : "普通工作区";
+  const label = selected ? selected.category + " · " + selected.name : value ? t("chooseLead") : t("ordinary");
   return <>
-    <SettingsRow label="负责人">
-      <Pressable ref={trigger} testID="robots-lead-picker" accessibilityRole="button" accessibilityLabel={"负责人：" + label}
+    <SettingsRow label={t("lead")}>
+      <Pressable ref={trigger} testID="robots-lead-picker" accessibilityRole="button" accessibilityLabel={t("leadLabel", {name:label})}
         accessibilityState={{expanded:open, disabled}} disabled={disabled} onPress={toggle}
         style={{flexDirection:"row", alignItems:"center", gap:8, flexShrink:1, minWidth:0, maxWidth:"100%",
           borderWidth:1, borderColor:colors.border, borderRadius:18, paddingVertical:7, paddingHorizontal:12,
@@ -46,34 +49,34 @@ export function RolePicker({roles, value, disabled, colors, onSelect}: {
         <Icon name={open ? "ChevronUp" : "ChevronDown"} size={15} color={colors.foregroundMuted} />
       </Pressable>
     </SettingsRow>
-    {open && <RoleDropdown anchor={trigger} onClose={() => setOpen(false)}>
+    {open && <RoleDropdown title={t("chooseLead")} anchor={trigger} onClose={() => setOpen(false)}>
     <View testID="robots-lead-options" style={{borderWidth:1,
       borderColor:colors.border, borderRadius:10, backgroundColor:colors.surface0, overflow:"hidden"}}>
       <View style={{flexDirection:"row", alignItems:"center", gap:8, paddingHorizontal:12,
         borderBottomWidth:1, borderColor:colors.border}}>
         <Icon name="Search" size={16} color={colors.foregroundMuted} />
-        <TextInput testID="robots-lead-search" accessibilityLabel="搜索角色或分类" placeholder="搜索角色或分类"
+        <TextInput testID="robots-lead-search" accessibilityLabel={t("searchRoles")} placeholder={t("searchRoles")}
           placeholderTextColor={colors.foregroundMuted} value={search} autoFocus autoCorrect={false} autoCapitalize="none"
           onKeyPress={event => {
             if (event.nativeEvent.key === "Escape") {setOpen(false); trigger.current?.focus();}
           }}
           onChangeText={text => {setSearch(text); setExpanded(new Map());}}
           style={{flex:1, minWidth:0, height:42, color:colors.foreground, fontSize:14}} />
-        {!!search && <Pressable accessibilityRole="button" accessibilityLabel="清除搜索"
+        {!!search && <Pressable accessibilityRole="button" accessibilityLabel={t("clear")}
           onPress={() => {setSearch(""); setExpanded(new Map());}} style={{padding:7}}>
           <Icon name="X" size={15} color={colors.foregroundMuted} />
         </Pressable>}
       </View>
       <ScrollView style={{maxHeight:280}} keyboardShouldPersistTaps="handled">
-        <Pressable accessibilityRole="radio" accessibilityLabel="普通工作区" accessibilityState={{checked:!value}}
+        <Pressable accessibilityRole="radio" accessibilityLabel={t("ordinary")} accessibilityState={{checked:!value}}
           onPress={() => choose("")} style={{flexDirection:"row", alignItems:"center", gap:8, padding:12}}>
-          <Text style={{color:colors.foreground, flex:1}}>普通工作区</Text>
+          <Text style={{color:colors.foreground, flex:1}}>{t("ordinary")}</Text>
           {!value && <Icon name="Check" size={16} color={colors.accent} />}
         </Pressable>
         {Array.from(groups, ([category, items]) => {
           const visible = expanded.get(category) ?? terms.length > 0;
           return <View key={category} style={{borderTopWidth:1, borderColor:colors.border}}>
-            <Pressable accessibilityRole="button" accessibilityLabel={category + "，" + items.length + " 个角色"}
+            <Pressable accessibilityRole="button" accessibilityLabel={t("categoryCount", {category,total:items.length})}
               accessibilityState={{expanded:visible}} onPress={() => setExpanded(previous => {
                 const next = new Map(previous); next.set(category, !visible); return next;
               })} style={{padding:12, flexDirection:"row", alignItems:"center", gap:8}}>
@@ -82,21 +85,21 @@ export function RolePicker({roles, value, disabled, colors, onSelect}: {
               <Text style={{color:colors.foregroundMuted, fontSize:12}}>{items.length}</Text>
             </Pressable>
             {visible && items.map(role => <Pressable key={role.id} accessibilityRole="radio"
-              accessibilityLabel={role.name + (role.issue ? "，配置不可用：" + role.issue : "")}
+              accessibilityLabel={role.issue ? t("roleUnavailable", {name:role.name,detail:diagnostic(role.issue, locale)}) : role.name}
               accessibilityState={{checked:value===role.id, disabled:!!role.issue}} disabled={!!role.issue}
               onPress={() => choose(role.id)} style={{paddingVertical:10, paddingLeft:35, paddingRight:12,
                 flexDirection:"row", alignItems:"center", gap:8,
                 opacity:role.issue ? 0.6 : 1, backgroundColor:value===role.id ? colors.surface2 : "transparent"}}>
               <View style={{flex:1, gap:3}}>
                 <Text style={{color:colors.foreground, fontSize:14}}>{role.name}</Text>
-                {!!role.issue && <Text style={{color:colors.statusDanger, fontSize:12}}>{role.issue}</Text>}
+                {!!role.issue && <Text style={{color:colors.statusDanger, fontSize:12}}>{diagnostic(role.issue, locale)}</Text>}
               </View>
               {value===role.id && <Icon name="Check" size={16} color={colors.accent} />}
             </Pressable>)}
           </View>;
         })}
         {!groups.size && <Text accessibilityLiveRegion="polite"
-          style={{padding:16, color:colors.foregroundMuted}}>没有匹配的角色</Text>}
+          style={{padding:16, color:colors.foregroundMuted}}>{t("noRoles")}</Text>}
       </ScrollView>
     </View></RoleDropdown>}
   </>;

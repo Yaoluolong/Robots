@@ -1,4 +1,35 @@
-# Market package acceptance
+# Acceptance record
+
+## Robots 1.9.0 · 2026-12-09
+
+**Environment.** macOS, released Paseo Desktop 0.20.3 web assets, real isolated Paseo daemon, Codex CLI 0.173.0. GPT-6.1-terra at medium reasoning operated the browser. The fixture used its own host state, sample roles and temporary Codex home. This run exercised the plugin UI and installer. It did not rerun model turns or change production sessions.
+
+### English and Simplified Chinese UI
+
+1. Connect the released client to the isolated daemon and trust Robots. Switch between English and 简体中文 under Settings → General → Language.
+2. In each language, create a new Robot. Search and expand the Skills and MCP lists, grant a sample of each, then save. Reopen the role, revoke both permissions and grant replacements.
+3. In the source registration form, submit a test Skill path that does not exist. Check the translated explanation and its underlying error class. In New workspace, select a team lead and return to a standard workspace.
+
+| Check | English | 简体中文 |
+| --- | --- | --- |
+| Create | Saved **Bilingual QA** with `architecture` and `sample-docs`. | Saved **中文验收** with `product-strategy` and `sample-docs`. |
+| Edit and revoke | Renamed to **Bilingual QA edited**, replaced the original grants with `test-planning` and `sample-search`. The replacements survived reload. | Renamed to **中文验收编辑**, replaced the original grants with `test-planning` and `sample-search`. The switches showed the saved grants and saving again was disabled. |
+| Register an invalid Skill | “Could not read or save the role. Check the policy and source files (FileNotFoundError).” | “无法读取或保存角色配置，请检查策略和来源文件（FileNotFoundError）” |
+| Select a lead | Product → Atlas showed **Team lead: Product · Atlas**. Switching back showed **Standard workspace**. | Product → Nova showed **负责人：Product · Nova**. Switching back showed **普通工作区**. |
+
+Both error presentations retained the Paseo diagnostic identifiers `plugin.rpc.invoke.request` and `handler_error`. Role names, category names and tool identifiers above are sample data.
+
+### Optional model picker patch
+
+The tester served the patched desktop assets to a separate browser connected to the same test daemon. In a standard workspace, the native menu showed Claude and Codex, omitted managed profiles and accepted GPT-6.2-Sol. Selecting the Engineering lead Orion restored its GPT-6.1 Terra model. The menu showed Codex · Robot and the role's model choices. Selecting GPT-6.2-Astra kept Orion as lead.
+
+On an isolated copy of the app resources, the prepare → install → status → install → restore → status sequence succeeded. Introducing an unexpected gzip resource caused installation to refuse the change. With the final patch, all three resources returned to original. The restored JavaScript SHA-256 was `f2adff62517a01566f344bf7d87ee633b6ac7d1f6d24a2142f55710ba55eaf0f`. The signed production desktop was left in place.
+
+### Installer and regression checks
+
+TypeScript passed. All 80 Python tests and 34 Node tests passed. Coverage includes localized RPC diagnostics, English team instructions and report merging. We also upgraded copies of the previous installed runtime and the 1.8.0 project runtime with a synthetic persisted binding and grants. The installer kept their policy and source files byte-for-byte.
+
+## Robots 1.8.0
 
 On 2026-12-09, a dedicated macOS arm64 host running Paseo 0.20.3 installed the unpacked 1.8.0 archive through the Paseo CLI. The host used a fresh daemon home. GPT-6.1-terra with medium reasoning performed the end-to-end checks.
 

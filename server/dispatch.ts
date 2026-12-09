@@ -16,7 +16,7 @@ const recordSchema = z.object({version:z.literal(1), leadId:z.string(), key:z.st
   create:z.object({title:z.string(), config:z.object({provider:z.string()}).passthrough()}).optional(),
   attempts:z.record(z.string(),attemptSchema), turns:z.record(z.string(),z.string()), updatedAt:z.string()});
 
-type Input = {paseo:PaseoApi; workspaceId:string; leadId:string; turnId:string;
+type Input = {paseo:PaseoApi; workspaceId:string; leadId:string; turnId:string; language?:string;
   task:{profile:string; key:string; task:string};
   create:{title:string; config:CreateOptions["config"]}};
 const hash = (text:string)=>createHash("sha256").update(text).digest("hex");
@@ -125,7 +125,7 @@ export function createTaskDispatcher() {
           throw new Error("成员 provider 已变更，请使用新 key 分配任务");
         handle=await bounded(workspace.agents.create({...record.create,agentId:record.agentId,
           idempotencyKey:"robots-member-v2-"+identity,parent:paseo.agents.ref(leadId),
-          metadata:{[memberTag]:task.profile,[taskKey]:task.key}}),"member creation");
+          metadata:{[memberTag]:task.profile,[taskKey]:task.key,...(input.language ? {"robots.language":input.language} : {})}}),"member creation");
         if (handle.id!==record.agentId) throw new Error("创建返回的成员会话标识不匹配");
       }
       record.state="ready";delete record.error;

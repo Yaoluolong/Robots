@@ -1,3 +1,4 @@
+import { diagnostic } from "../shared/diagnostics";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { defineTranslations, useTranslation, usePaseo } from "@getpaseo/plugin/client";
@@ -18,7 +19,7 @@ function GrantLine({label, names, colors}: {label: string; names: string[]; colo
   const [pinned, pin] = useState(false);
   const {t} = useTranslation(messages);
   const text = names.join(t("separator")) || t("none");
-  return <Pressable accessibilityLabel={label + "：" + text}
+  return <Pressable accessibilityLabel={label + " · " + text}
     onHoverIn={() => hover(true)} onHoverOut={() => hover(false)}
     onFocus={() => focus(true)} onBlur={() => focus(false)} onPress={() => pin(!pinned)}
     style={{flexDirection:"row", alignItems:"flex-start", minWidth:0, gap:8, paddingVertical:2}}>
@@ -65,7 +66,7 @@ export function RoleList({hostId, state, colors, category, setCategory, open, bu
   open:(id:string)=>void; busy:boolean;
 }) {
   const paseo = usePaseo();
-  const {t} = useTranslation(messages);
+  const {t, locale} = useTranslation(messages);
   const usage = useQuery({queryKey:["robots-sessions-count", hostId], queryFn:() => readSessionCounts(paseo), refetchInterval:5000, retry:1});
   const categories = Array.from(new Set(state.profiles.map(role=>role.category)));
   const roles = state.profiles.filter(role=>!category || role.category===category);
@@ -101,7 +102,7 @@ export function RoleList({hostId, state, colors, category, setCategory, open, bu
             <Action label={t("edit")} colors={colors} disabled={busy} onPress={()=>open(role.id)} />
           </View>
           {role.state==="managed" ? <>
-            {!!role.issue && <Text accessibilityRole="alert" style={{color:colors.statusDanger, fontSize:13}}>{role.issue}</Text>}
+            {!!role.issue && <Text accessibilityRole="alert" style={{color:colors.statusDanger, fontSize:13}}>{diagnostic(role.issue, locale)}</Text>}
             <GrantLine label="Skills" names={names("skill")} colors={colors} />
             <GrantLine label="MCP" names={names("mcp")} colors={colors} />
           </> : <Text style={{color:colors.foregroundMuted}}>{t("noGrants")}</Text>}

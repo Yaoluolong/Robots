@@ -19,7 +19,12 @@ const reportsMod=new Module(reportsFile,module);reportsMod.filename=reportsFile;
 reportsMod._compile(ts.transpileModule(fs.readFileSync(reportsFile,'utf8'),{
   compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
 }).outputText,reportsFile);
-mod.require = name => name==='./reports' ? reportsMod.exports : name === './health' ? {readRoleHealth:async () => health}
+const diagnosticsFile=path.resolve(__dirname,'../shared/diagnostics.ts');
+const diagnosticsMod=new Module(diagnosticsFile,module);
+diagnosticsMod._compile(ts.transpileModule(fs.readFileSync(diagnosticsFile,'utf8'),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
+}).outputText,diagnosticsFile);
+mod.require = name => name==='../shared/diagnostics' ? diagnosticsMod.exports : name==='./reports' ? reportsMod.exports : name === './health' ? {readRoleHealth:async () => health}
   : name === './dispatch' ? dispatchMod.exports : normalRequire(name);
 mod._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
   compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
@@ -89,4 +94,21 @@ test('the turn-after hook sends same-key follow-ups to the existing member', asy
   turnId='two';task='second follow-up';await hooks.get('agent.turn.after')(event(),{paseo});
   assert.equal(notices.length,0);assert.deepEqual(sent.map(s=>s.text),['first follow-up','second follow-up']);
   assert.notEqual(sent[0].messageId,sent[1].messageId);
+});
+
+
+test('English lead instructions and preflight errors use the team language', async t=>{
+  const {hooks,team}=fixture(t);
+  assert.match(await team.instructions("lead","LEAD","en"), /Available members: .*Planner/);
+  health.set("lead",{provider:"lead",ok:false,issue:"技能 例子 来源失效，请核对文件及授权"});
+  const request={metadata:{"robots.team":{lead:"LEAD",language:"en"}}};
+  await assert.rejects(hooks.get("workspace.create.before")({request}), /Team lead configuration unavailable: Skill 例子/);
+});
+
+test('Paseo RPC error envelopes localize their description and preserve diagnostics', ()=>{
+  const diagnostic=diagnosticsMod.exports.diagnostic;
+  const reason="无法读取或保存角色配置，请检查策略和来源文件（FileNotFoundError）";
+  const msg="Request failed: "+reason+" requestType=plugin.rpc.invoke.request code=handler_error";
+  assert.equal(diagnostic(msg,"en"),"Could not read or save the role. Check the policy and source files (FileNotFoundError). [plugin.rpc.invoke.request, handler_error]");
+  assert.equal(diagnostic(msg,"zh-CN"),reason+" [plugin.rpc.invoke.request, handler_error]");
 });

@@ -1,3 +1,5 @@
+import { useRobotText } from "./messages";
+import { diagnostic, sourceOrigin } from "../shared/diagnostics";
 import { Fragment, useState } from "react";
 import { SettingsAction, SettingsCard, SettingsInput, SettingsRow, SettingsSection, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import type { EditorState, Grant } from "../shared/editor";
@@ -41,26 +43,27 @@ export function GrantSection({kind, options, grants, saved, busy, showDetails, u
   kind:"skill" | "mcp"; options:Source[]; grants:Grant[]; saved:Grant[]; busy:boolean; showDetails:boolean;
   update:(id:string, grant:Grant|null)=>void;
 }) {
+  const {t, locale} = useRobotText();
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState(false);
   const label = kind === "skill" ? "Skills" : "MCP";
   const items = options.filter(item => item.kind === kind);
-  const filtered = matches(items, query);
+  const filtered = matches(items.map(item => ({...item, origin:sourceOrigin(item.origin ?? "", locale)})), query);
   const selected = new Map(grants.map(g => [g.id, g]));
   const names = new Map<string,number>();
   for (const item of items) names.set(item.name, (names.get(item.name) ?? 0) + 1);
-  return <SettingsSection title={kind === "skill" ? "技能 Skills" : "MCP 服务器"}><SettingsCard>
-    <SettingsAction label={`已选 ${items.filter(item => selected.has(item.id)).length} · ${query.trim() ? "匹配" : "共"} ${filtered.length} 项`}
-      actionLabel={(expanded ? "收起 " : "展开 ") + label} onPress={() => setExpanded(!expanded)} />
-    <SettingsInput label={"搜索 " + label} placeholder="名称缩写、工具、来源或路径"
+  return <SettingsSection title={kind === "skill" ? t("skills") : t("server")}><SettingsCard>
+    <SettingsAction label={t(query.trim() ? "selectedMatches" : "selectedTotal", {selected:items.filter(item => selected.has(item.id)).length, total:filtered.length})}
+      actionLabel={t(expanded ? "collapse" : "expand", {list:label})} onPress={() => setExpanded(!expanded)} />
+    <SettingsInput label={t("search", {list:label})} placeholder={t("filterHint")}
       initialValue={query} onChangeText={text => {setQuery(text); if (text.trim()) setExpanded(true);}} />
-    {expanded && !filtered.length && <SettingsRow label={query.trim() ? "无匹配结果" : "暂无候选来源"} />}
+    {expanded && !filtered.length && <SettingsRow label={query.trim() ? t("noMatches") : t("noSources")} />}
     {expanded && filtered.map(item => {
       const grant = selected.get(item.id);
       const tools = item.tools.length ? item.tools : (saved.find(g => g.id === item.id)?.tools ?? []);
-      const summary = kind === "mcp" ? (item.tools.length ? "来源限定 " + item.tools.length + " 个工具" : "服务器级授权") : "";
+      const summary = kind === "mcp" ? (item.tools.length ? t("toolCount", {total:item.tools.length}) : t("serverGrant")) : "";
       return <Fragment key={item.id}>
-        <SettingsSwitch label={item.name} error={item.error}
+        <SettingsSwitch label={item.name} error={item.error ? diagnostic(item.error, locale) : null}
           hint={[item.origin, summary, (showDetails || names.get(item.name)! > 1) ? item.path : "", showDetails ? "SHA-256 " + item.digest : ""].filter(Boolean).join(" · ")}
           value={!!grant} disabled={busy || (!!item.error && !grant)}
           onValueChange={on => update(item.id, on ? {id:item.id, tools:null} : null)} />

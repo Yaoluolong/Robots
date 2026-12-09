@@ -1,3 +1,5 @@
+import { useRobotText } from "./messages";
+import { diagnostic } from "../shared/diagnostics";
 import { useEffect, useRef, useState } from "react";
 import { TeamRowLayout } from "./web";
 import { useQuery } from "@tanstack/react-query";
@@ -9,6 +11,7 @@ import { RolePicker } from "./RolePicker";
 import { syncTeamSelection, type ComposerSelection } from "./team-selection";
 
 export function NewTeam({theme}: PluginNewWorkspaceItemProps) {
+  const {t, locale} = useRobotText();
   const workspace = useNewWorkspace();
   const paseo = usePaseo();
   const read = useRpc(editorRpc);
@@ -20,6 +23,14 @@ export function NewTeam({theme}: PluginNewWorkspaceItemProps) {
   const query = useQuery({ queryKey:["role-permissions", workspace.host.id], queryFn:() => read({action:"read"}), refetchInterval:10_000 });
   const team = workspace.metadata["robots.team"];
   const lead = team && typeof team === "object" && !Array.isArray(team) ? String(team.lead ?? "") : "";
+  const language = locale.toLowerCase().startsWith("zh") ? "zh-CN" : "en";
+  const savedLanguage = team && typeof team === "object" && !Array.isArray(team) ? team.language : undefined;
+  // A draft can keep its selected lead while the user changes the client language.
+  useEffect(() => {
+    if (lead && language !== savedLanguage) {
+      void workspace.setMetadata({"robots.team":{lead,language}}).catch(e=>setError(String(e)));
+    }
+  }, [workspace.setMetadata, lead, language, savedLanguage]);
   const robots = (query.data?.profiles ?? []).filter(p => p.state === "managed");
   const role = robots.find(p => p.id === lead);
   const readComposer = useTeamComposer(workspace.host.id);
@@ -65,18 +76,18 @@ export function NewTeam({theme}: PluginNewWorkspaceItemProps) {
     });
     return () => { active = false; };
   }, [lead, provider, model, thinking, issue, readComposer, host, paseo, attempt]);
-  return <SettingsSection title="Robots 团队" testID="robots-team-field">
+  return <SettingsSection title={t("team")} testID="robots-team-field">
     <TeamRowLayout />
     <SettingsCard>
     <RolePicker key={host} roles={robots} value={lead} disabled={query.isLoading} colors={theme.colors}
       onSelect={id => {
         if (id === lead) {retry(value => value + 1); return;}
         setError("");
-        void workspace.setMetadata({"robots.team":id ? {lead:id} : null}).catch(e=>setError(String(e)));
+        void workspace.setMetadata({"robots.team":id ? {lead:id, language} : null}).catch(e=>setError(String(e)));
       }} />
-    {lead && <SettingsRow label="把需求写在工作区的第一条消息中" hint="负责人先与你对齐目标，再从同一分类挑选成员。成员在这个工作区实施任务并向负责人汇报。" />}
-    {syncing && <SettingsRow label="正在同步负责人设置…" />}
-    {(error || query.error) && <SettingsAction label="团队配置" error={error || query.error?.message}
-      actionLabel="重试" onPress={() => {void query.refetch(); retry(value => value + 1);}} />}
+    {lead && <SettingsRow label={t("firstMessage")} hint={t("teamHint")} />}
+    {syncing && <SettingsRow label={t("syncing")} />}
+    {(error || query.error) && <SettingsAction label={t("teamConfig")} error={diagnostic(error || query.error?.message || "", locale)}
+      actionLabel={t("retry")} onPress={() => {void query.refetch(); retry(value => value + 1);}} />}
   </SettingsCard></SettingsSection>;
 }
