@@ -1,8 +1,12 @@
 # Robots for Paseo
 
+![Robots for Paseo 封面](assets/robots-cover.png)
+
 [English](README.md) · 简体中文
 
 Robots 把一个 Paseo Agent Profile 变成一个有明确职责和权限的 Codex 角色。例如，“玩法程序”可以使用开发技能和调试 MCP，“模块单元测试”只获得测试技能，MCP 留空。两个角色可以在同一仓库工作，拥有不同的原生工具目录。
+
+**Robots 1.9.0 仅支持 Codex 角色。** 角色编辑、按角色隔离 Skills 和 MCP，以及工作区组队，都依赖 Codex CLI 和 app-server。受管角色可以使用继承自 `codex` 的自定义 Paseo provider。
 
 ## 插件特色
 

@@ -1,8 +1,12 @@
 # Robots for Paseo
 
+![Robots for Paseo](assets/robots-cover.png)
+
 English · [简体中文](README.zh-CN.md)
 
 Give each Paseo Codex agent profile a job and a tool budget. A gameplay programmer can use development Skills and a debugger MCP while a unit-test role in the same repository sees only its test Skills and no MCP servers.
+
+**Robots 1.9.0 supports Codex roles only.** Role editing, per-role Skills and MCP allowlists, and workspace teams require the Codex CLI and app-server. Managed roles can use a custom Paseo provider that extends `codex`.
 
 ## Features
 
