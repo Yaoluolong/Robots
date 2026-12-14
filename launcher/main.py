@@ -13,6 +13,16 @@ from policy import Denied, Policy, require
 from paseo_skills import refresh as refresh_paseo_skills
 
 
+SUPPORTED_CODEX_VERSIONS = {"0.173.0", "0.177.4"}
+
+
+def verify_codex_version(version):
+    actual = version.decode("utf-8", errors="replace")
+    supported = ", ".join(sorted(SUPPORTED_CODEX_VERSIONS))
+    require(actual in {"codex-cli " + v for v in SUPPORTED_CODEX_VERSIONS},
+            f"unsupported Codex version {actual!r}; tested {supported}")
+
+
 PROBES = {"model/list", "collaborationMode/list", "account/read", "account/rateLimits/read",
           "getAuthStatus", "getUserSavedConfig", "config/read", "configRequirements/read",
           "thread/list", "thread/read", "thread/loaded/list", "thread/turns/list", "thread/items/list",
@@ -368,7 +378,7 @@ async def main():
                 and args[4:6] == sys.argv[1:3], "Paseo launched a different provider command; reload its configuration")
         args = args[6:]
     version = subprocess.run([policy.codex, "--version"], capture_output=True, timeout=8, check=True).stdout.strip()
-    require(version == b"codex-cli 0.173.0", "unsupported Codex version; tested 0.173.0")
+    verify_codex_version(version)
     if args in (["--version"], ["-V"], ["features", "list"]):
         os.execv(policy.codex, [policy.codex, *args])
     require(args in (["app-server"], ["app-server", "--enable", "goals"]), "unsupported provider launch arguments")

@@ -26,7 +26,7 @@ Robots 把一个 Paseo Agent Profile 变成一个有明确职责和权限的 Cod
 
 ## 手动安装与验证
 
-在运行 Paseo daemon 的 macOS 主机上操作。当前验收组合为 Paseo Desktop 0.20.3、Codex CLI 0.173.0 和 Python 3.11 或以上；补丁另需 Node.js。确认 daemon 的 PATH 可找到 python3、codex 和 paseo，并使用已登录的 Codex。若 daemon 使用自定义 PASEO_HOME，CLI 需用对应的 --home 或 --host。
+在运行 Paseo daemon 的 macOS 主机上操作。已适配的 Codex 版本为 0.173.0 和 0.177.4，兼容修复另经 Paseo Desktop 0.21.3 与 Codex 0.177.4 验证。需要 Python 3.11 或以上；补丁另需 Node.js。确认 daemon 的 PATH 可找到 python3、codex 和 paseo，并使用已登录的 Codex。若 daemon 使用自定义 PASEO_HOME，CLI 需用对应的 --home 或 --host。
 
 ```sh
 paseo plugin install "$PWD"

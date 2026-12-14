@@ -26,7 +26,7 @@ Install Robots for Paseo from this directory, including the model picker patch w
 
 ## Manual installation
 
-Use the macOS host running the Paseo daemon. The current acceptance environment uses Paseo Desktop 0.20.3, Codex CLI 0.173.0 and Python 3.11 or newer. The optional patch also requires Node.js. The daemon must be able to run python3, codex and paseo and access the existing Codex login. For a custom PASEO_HOME, select the same daemon with --home or --host.
+Use the macOS host running the Paseo daemon. The accepted native Codex versions are 0.173.0 and 0.177.4. The compatibility fix was also verified on Paseo Desktop 0.21.3 with Codex 0.177.4. Python 3.11 or newer is required. The optional patch also requires Node.js. The daemon must be able to run python3, codex and paseo and access the existing Codex login. For a custom PASEO_HOME, select the same daemon with --home or --host.
 
 ```sh
 paseo plugin install "$PWD"

@@ -1,5 +1,14 @@
 # Acceptance record
 
+## Codex 0.177.4 compatibility fix · 2026-12-14
+
+The installed Codex upgraded to 0.177.4 while the launcher accepted only 0.173.0. The actual role entry point and Paseo's provider model request both reproduced the version error before the fix. The launcher now also accepts the tested 0.177.4 version. Unsupported versions report their actual value and the tested versions. Native source, Skill and MCP validation still runs on launch and resume.
+
+GPT-6.1-terra at medium reasoning performed actual native-session E2E against Codex 0.177.4 and Paseo 0.21.3 client initialization. Initialization with goals enabled, model listing, Skills listing and thread creation succeeded. An authorized local Skill appeared, and a real pinned MCP call returned `E2E_MCP_OK`. The empty-role policy resumed the same thread, exposed no MCP and rejected a direct call. The allowed role could resume and invoke its MCP again. A real model turn completed with `E2E_TURN_OK`. Test processes and temporary authentication links were cleaned up.
+
+TypeScript and all 83 Python and 34 Node tests passed. The real installed unit-test provider returned its nine models after refreshing its cached availability error.
+
+
 ## Robots 1.9.0 · 2026-12-09
 
 **Environment.** macOS, released Paseo Desktop 0.20.3 web assets, real isolated Paseo daemon, Codex CLI 0.173.0. GPT-6.1-terra at medium reasoning operated the browser. The fixture used its own host state, sample roles and temporary Codex home. This run exercised the plugin UI and installer. It did not rerun model turns or change production sessions.
