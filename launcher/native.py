@@ -84,8 +84,18 @@ async def set_roots(native, policy):
 
 async def skill_list(native, cwd):
     response = await native.call("skills/list", {"cwds": [str(cwd)], "forceReload": True})
+    require(isinstance(response, dict) and isinstance(response.get("data"), list),
+            "incompatible Codex skills/list: missing skill catalog")
     entries = response["data"]
-    require(len(entries) == 1 and Path(entries[0]["cwd"]).resolve() == cwd, "unexpected native skill scope")
+    require(len(entries) == 1 and isinstance(entries[0], dict)
+            and isinstance(entries[0].get("cwd"), str) and Path(entries[0]["cwd"]).resolve() == cwd,
+            "unexpected native skill scope")
+    require(isinstance(entries[0].get("errors"), list) and isinstance(entries[0].get("skills"), list),
+            "incompatible Codex skills/list: missing discovery diagnostics or skills")
+    for skill in entries[0]["skills"]:
+        require(isinstance(skill, dict) and isinstance(skill.get("name"), str)
+                and isinstance(skill.get("path"), str) and isinstance(skill.get("enabled"), bool),
+                "incompatible Codex skills/list: cannot verify native skill identity or enabled state")
     errors = entries[0]["errors"]
     require(not errors, f"unresolved native skill: {errors[0]['path'] if errors else ''}")
     return entries[0]
@@ -93,9 +103,17 @@ async def skill_list(native, cwd):
 
 async def config(native, policy, cwd, dormant=None):
     response = await native.call("config/read", {"cwd": str(cwd), "includeLayers": True})
-    require(isinstance(response["layers"], list) and response["layers"], "missing native configuration layers")
+    require(isinstance(response, dict) and isinstance(response.get("layers"), list) and response["layers"],
+            "missing native configuration layers")
     scoped = {name for name, ref in getattr(policy, "role", {}).get("mcp", {}).items() if ref.get("scope") == "definition"}
     for layer in response["layers"]:
+        require(isinstance(layer, dict) and isinstance(layer.get("name"), dict)
+                and isinstance(layer.get("config"), dict), "incompatible Codex config/read: malformed layer")
+        where = layer["name"]
+        kind = where.get("type")
+        require(kind in {"user", "project", "system", "packagedDefaults", "sessionFlags",
+                         "mdm", "enterpriseManaged", "legacyManagedConfigTomlFromMdm",
+                         "legacyManagedConfigTomlFromFile"}, "unknown native configuration layer")
         if layer.get("disabledReason") is not None:
             # Codex can grant project trust while another Paseo session is opening.
             # Reserve names from dormant project layers using disabled inert transports.
@@ -106,11 +124,6 @@ async def config(native, policy, cwd, dormant=None):
                     inert = {"url": "https://invalid.invalid"} if "url" in entry else {"command": "/usr/bin/false"}
                     dormant[name] = {**inert, "enabled": False}
             continue
-        where = layer["name"]
-        kind = where["type"]
-        require(kind in {"user", "project", "system", "packagedDefaults", "sessionFlags",
-                         "mdm", "enterpriseManaged", "legacyManagedConfigTomlFromMdm",
-                         "legacyManagedConfigTomlFromFile"}, "unknown native configuration layer")
         if kind in {"user", "system", "packagedDefaults", "legacyManagedConfigTomlFromFile", "project"}:
             locator = where.get("dotCodexFolder" if kind == "project" else "file")
             require(isinstance(locator, str) and Path(locator).is_absolute(),
@@ -130,6 +143,7 @@ async def config(native, policy, cwd, dormant=None):
                     f"MCP source collision: {name} in {kind} layer")
             scoped.discard(name)
     require(not scoped, "pinned native MCP definition absent from active layers: " + ", ".join(sorted(scoped)))
+    require(isinstance(response.get("config"), dict), "incompatible Codex config/read: missing effective configuration")
     return response["config"]
 
 

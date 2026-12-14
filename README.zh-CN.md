@@ -6,7 +6,7 @@
 
 Robots 把一个 Paseo Agent Profile 变成一个有明确职责和权限的 Codex 角色。例如，“玩法程序”可以使用开发技能和调试 MCP，“模块单元测试”只获得测试技能，MCP 留空。两个角色可以在同一仓库工作，拥有不同的原生工具目录。
 
-**Robots 1.9.0 仅支持 Codex 角色。** 角色编辑、按角色隔离 Skills 和 MCP，以及工作区组队，都依赖 Codex CLI 和 app-server。受管角色可以使用继承自 `codex` 的自定义 Paseo provider。
+**Robots 仅支持 Codex 角色。** 角色编辑、按角色隔离 Skills 和 MCP，以及工作区组队，都依赖 Codex CLI 和 app-server。受管角色可以使用继承自 `codex` 的自定义 Paseo provider。
 
 ## 插件特色
 
@@ -26,7 +26,7 @@ Robots 把一个 Paseo Agent Profile 变成一个有明确职责和权限的 Cod
 
 ## 手动安装与验证
 
-在运行 Paseo daemon 的 macOS 主机上操作。已适配的 Codex 版本为 0.173.0 和 0.177.4，兼容修复另经 Paseo Desktop 0.21.3 与 Codex 0.177.4 验证。需要 Python 3.11 或以上；补丁另需 Node.js。确认 daemon 的 PATH 可找到 python3、codex 和 paseo，并使用已登录的 Codex。若 daemon 使用自定义 PASEO_HOME，CLI 需用对应的 --home 或 --host。
+在运行 Paseo daemon 的 macOS 主机上操作。当前组合经 Paseo Desktop 0.21.3 与 Codex 0.177.4 验证，早期验收使用 Codex 0.173.0。需要 Python 3.11 或以上；补丁另需 Node.js。确认 daemon 的 PATH 可找到 python3、codex 和 paseo，并使用已登录的 Codex。若 daemon 使用自定义 PASEO_HOME，CLI 需用对应的 --home 或 --host。
 
 ```sh
 paseo plugin install "$PWD"
@@ -34,6 +34,12 @@ paseo plugin ls codex-role-allowlist --json
 ```
 
 在已连接的 Paseo 客户端信任 Robots，从侧栏打开它以初始化主机运行目录。首次安装没有预置角色。创建角色后先保存空名单，再按职责授予需要的来源。插件读取本机候选来源，将策略和受管启动器写入 daemon 目录下的 role-allowlist，将角色与 provider 配置写入该主机的 config.json。请保留安装目录、daemon 目录及 Codex 会话存储。升级现有安装前备份这些配置，沿用原主机及绑定。可选的 Codex 管理技能位于 [robots-manager](skills/robots-manager/SKILL.md)。
+
+### Codex 升级兼容
+
+从 1.9.1 开始，启动器接受标准 Codex 版本字符串，随后校验原生协议、配置来源、发现开关和实际 Skills/MCP 目录。通过这些检查的 Codex 升级可自动使用。遇到未知配置层、缺失的发现信息或意外能力时，会返回可定位的诊断并阻止该受管操作。
+
+新建和恢复线程、模型回合前都会再次校验。协议发生实质变化时仍可能需要更新 Robots。升级时保留主机配置和 Codex 会话目录。若必要检查失败，可使用已经验证的 Codex 版本或安装适配后的 Robots，再在 Paseo 中刷新 provider。已有聊天继续使用保存的原生线程 ID。
 
 ### 手动应用模型菜单补丁
 

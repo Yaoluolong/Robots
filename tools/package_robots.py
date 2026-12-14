@@ -12,7 +12,7 @@ def main():
     name = f"paseo-robots-{version}"
     archive = ROOT / "dist" / (name + ".tar.gz")
     archive.parent.mkdir(exist_ok=True)
-    files = {*FILES, "OVERVIEW.md", "OVERVIEW.zh-CN.md", "README.md", "README.zh-CN.md", "docs/acceptance.md",
+    files = {*FILES, "assets/robots-cover.png", "OVERVIEW.md", "OVERVIEW.zh-CN.md", "README.md", "README.zh-CN.md", "docs/acceptance.md",
              "tools/patch_composer_picker.py", "tools/patch_native_settings.py", "tools/settings_visibility.cjs", "package.json", "package-lock.json", "tsconfig.json",
              "skills/robots-manager/SKILL.md", "skills/robots-manager/scripts/robots.py"}
     with archive.open("wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0, filename="") as gz:

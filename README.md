@@ -6,7 +6,7 @@ English · [简体中文](README.zh-CN.md)
 
 Give each Paseo Codex agent profile a job and a tool budget. A gameplay programmer can use development Skills and a debugger MCP while a unit-test role in the same repository sees only its test Skills and no MCP servers.
 
-**Robots 1.9.0 supports Codex roles only.** Role editing, per-role Skills and MCP allowlists, and workspace teams require the Codex CLI and app-server. Managed roles can use a custom Paseo provider that extends `codex`.
+**Robots supports Codex roles only.** Role editing, per-role Skills and MCP allowlists, and workspace teams require the Codex CLI and app-server. Managed roles can use a custom Paseo provider that extends `codex`.
 
 ## Features
 
@@ -26,7 +26,7 @@ Install Robots for Paseo from this directory, including the model picker patch w
 
 ## Manual installation
 
-Use the macOS host running the Paseo daemon. The accepted native Codex versions are 0.173.0 and 0.177.4. The compatibility fix was also verified on Paseo Desktop 0.21.3 with Codex 0.177.4. Python 3.11 or newer is required. The optional patch also requires Node.js. The daemon must be able to run python3, codex and paseo and access the existing Codex login. For a custom PASEO_HOME, select the same daemon with --home or --host.
+Use the macOS host running the Paseo daemon. Codex 0.177.4 is verified with Paseo Desktop 0.21.3. Earlier acceptance used Codex 0.173.0. Python 3.11 or newer is required. The optional patch also requires Node.js. The daemon must be able to run python3, codex and paseo and access the existing Codex login. For a custom PASEO_HOME, select the same daemon with --home or --host.
 
 ```sh
 paseo plugin install "$PWD"
@@ -34,6 +34,12 @@ paseo plugin ls codex-role-allowlist --json
 ```
 
 Trust Robots in the connected client, then open it from the sidebar to initialize the runtime. A fresh install starts with an empty role list. Create a role, save it with empty grants, then grant the sources its job needs. Robots reads local source definitions and stores the launcher and policy under role-allowlist in the daemon home. It updates profile and provider bindings in the host’s config.json. Keep the source directory, daemon home and Codex session storage in place across upgrades. Back up existing configuration before switching plugin sources. The checkout also includes the optional [robots-manager Skill](skills/robots-manager/SKILL.md).
+
+### Codex upgrades
+
+Starting with 1.9.1, the launcher admits a standard Codex version string and verifies the native protocol, configuration sources, discovery switches and effective Skills/MCP catalogs. Compatible Codex upgrades pass these checks automatically. Unknown source layers, incomplete discovery responses or unexpected capabilities block the managed operation with a diagnostic.
+
+This checks the native session again when starting or resuming a thread and before model turns. A protocol change can still require a Robots update. Keep the host configuration and Codex session storage when updating. If a required check fails, use a verified Codex version or install a compatible Robots update, then refresh the provider in Paseo. Existing chats use their saved native thread IDs.
 
 ### Apply the optional desktop patch yourself
 

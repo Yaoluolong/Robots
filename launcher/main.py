@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -13,14 +14,12 @@ from policy import Denied, Policy, require
 from paseo_skills import refresh as refresh_paseo_skills
 
 
-SUPPORTED_CODEX_VERSIONS = {"0.173.0", "0.177.4"}
-
-
 def verify_codex_version(version):
+    # Version identifies the binary. Compatibility is determined by the native
+    # source, configuration and catalog checks before any managed thread/turn.
     actual = version.decode("utf-8", errors="replace")
-    supported = ", ".join(sorted(SUPPORTED_CODEX_VERSIONS))
-    require(actual in {"codex-cli " + v for v in SUPPORTED_CODEX_VERSIONS},
-            f"unsupported Codex version {actual!r}; tested {supported}")
+    require(re.fullmatch(r"codex-cli [0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?", actual),
+            f"unrecognized Codex CLI version output: {actual!r}")
 
 
 PROBES = {"model/list", "collaborationMode/list", "account/read", "account/rateLimits/read",

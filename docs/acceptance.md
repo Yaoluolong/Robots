@@ -1,5 +1,18 @@
 # Acceptance record
 
+## Robots 1.9.1 · 2026-12-14
+
+Version strings now identify the Codex binary. Admission depends on the native configuration sources, discovery controls and effective capability catalogs. Standard later version strings enter the same verification path. Missing discovery data and unknown configuration layers, including disabled unknown layers, fail with a diagnostic.
+
+GPT-6.1-terra at medium reasoning exercised the real Codex 0.177.4 app-server. A second run used a wrapper that reported `codex-cli 0.999.0` only for `--version` and executed the same real binary for all other requests. Both runs completed native initialization, model and Skill discovery, a real pinned MCP call and a model turn returning `E2E_TURN_OK`. This verifies removal of version-number rejection; the simulated version is not a claim of testing a future Codex implementation.
+
+Changing an authorized source blocked the managed operation. Restoring its original bytes allowed it again. An empty-role policy resumed the old thread with no authorized Skills or MCPs and rejected direct invocations. Restoring the granted role allowed its MCP call on resume.
+
+The unpacked 1.9.1 archive installed into an isolated Paseo 0.21.3 daemon home and reported running. Its real role editor read RPC returned zero profiles, 194 candidates and no warnings. A 1.9.0 runtime copy upgraded with its synthetic persisted role identity and policy unchanged.
+
+TypeScript and all 86 Python and 34 Node tests passed. Regression tests cover version identity, admission failure on incompatible capabilities, missing Skill identity/enabled state, missing effective configuration and an unknown disabled source layer.
+
+
 ## Codex 0.177.4 compatibility fix · 2026-12-14
 
 The installed Codex upgraded to 0.177.4 while the launcher accepted only 0.173.0. The actual role entry point and Paseo's provider model request both reproduced the version error before the fix. The launcher now also accepts the tested 0.177.4 version. Unsupported versions report their actual value and the tested versions. Native source, Skill and MCP validation still runs on launch and resume.
