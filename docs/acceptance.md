@@ -1,5 +1,13 @@
 # Acceptance record
 
+## Robots 1.10.0 · 2026-12-17
+
+The release archive was unpacked and installed on an isolated macOS Paseo 0.21.5 daemon. The plugin reported running. The editor RPC created and updated roles for Claude Code, GitHub Copilot, OpenCode and Pi. The isolated Python team preflight loaded all four roles. Workspace creation rejected an unavailable Claude lead. English and Simplified Chinese screenshots show a new role in the Paseo web client with sample data.
+
+TypeScript and 136 regression tests passed (91 Python, 45 Node). Simulated dispatch covered same-provider defaults, explicit cross-provider selection, parallel assignments, nested model IDs, per-role session routing, reporting and stale receipts. The tests did not send prompts to external models. Provider sign-in, model availability and actual tool approvals depend on the installed CLI and account.
+
+The installer upgraded a copy of the public v1.9.1 runtime while preserving the sample policy, sources and rollback commands. The Codex launcher and its capability checks are unchanged.
+
 ## Robots 1.9.1 · 2026-12-14
 
 Version strings now identify the Codex binary. Admission depends on the native configuration sources, discovery controls and effective capability catalogs. Standard later version strings enter the same verification path. Missing discovery data and unknown configuration layers, including disabled unknown layers, fail with a diagnostic.

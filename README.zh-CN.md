@@ -4,15 +4,34 @@
 
 [English](README.md) · 简体中文
 
-Robots 把一个 Paseo Agent Profile 变成一个有明确职责和权限的 Codex 角色。例如，“玩法程序”可以使用开发技能和调试 MCP，“模块单元测试”只获得测试技能，MCP 留空。两个角色可以在同一仓库工作，拥有不同的原生工具目录。
+在 [Paseo](https://paseo.sh/) 里用 **Codex、Claude Code、GitHub Copilot、OpenCode 和 Pi** 组建团队。把目标交给负责人，成员在各自的会话中执行任务。你可以从「Robots 团队」看板查看进度、打开会话并核对交付物。
 
-**Robots 仅支持 Codex 角色。** 角色编辑、按角色隔离 Skills 和 MCP，以及工作区组队，都依赖 Codex CLI 和 app-server。受管角色可以使用继承自 `codex` 的自定义 Paseo provider。
+[组建团队](#组建团队) · [手动安装](#手动安装与验证) · [下载安装包](https://github.com/Yaoluolong/Robots/releases/tag/v1.10.0) · [验收记录](docs/acceptance.md)
+
+## 组建团队
+
+1. 打开 **Robots → 新建角色**，选择提供方、模型和思考强度，填写职责。已有角色的提供方固定，更换时请新建角色。
+2. 将角色放到同一分类。比如让 Claude Code 担任游戏制作人、Codex 编写关卡规则、OpenCode 编写测试用例。新建工作区时选制作人为负责人，开启 **指定成员**，手动勾选另外两人。自动选人只限同分类、同提供方。清空勾选后仅负责人工作。
+3. 在首条消息写明目标和验收条件。负责人每批最多派发 4 个独立任务。成员共享工作目录，修改同一文件的任务建议依次安排。
+4. 打开 **Robots 团队** 面板，或在命令中心搜索 **Robots · 团队任务**。按待处理、待回报和已回报筛选，点击卡片查看会话。会话空闲不能证明已收到回报。
+
+**权限和数据**　只有受管 Codex 角色使用 Robots 的 Skills 和 MCP 白名单。其他角色沿用各自提供方的工具权限和审批设置。角色职责、任务、回报及工具输出可能发送给所选服务，混编前请确认它们可以访问该项目。
+
+## 界面截图
+
+[![新建角色时选择 Claude Code](assets/robots.zh-CN.png)](assets/robots.zh-CN.png)
+
+下方的[角色列表](assets/role-management.zh-CN.png)、团队组建和任务看板截图来自 1.8.0 的接星星游戏示例。任务回复由本地模拟生成。点击图片查看原图。
+
+| 团队组建 | 任务看板 |
+| --- | --- |
+| [![选定制作人、关卡策划和测试工程师](assets/team-setup.zh-CN.png)](assets/team-setup.zh-CN.png) | [![一项待回报，一项已回报](assets/task-board.zh-CN.png)](assets/task-board.zh-CN.png) |
 
 ## 插件特色
 
-- **按角色隔离 Skills 和 MCP。** 每个受管角色使用独立白名单。空名单为零授权。启动器根据启动方传入的一对一 Profile / provider 绑定识别角色。受信来源按路径及摘要校验，同名条目不能替代获准来源。MCP 可授权整个服务器，来源支持工具限制时还可缩小到指定工具。
+- **按 Codex 角色隔离 Skills 和 MCP。** 每个受管角色使用独立白名单。空名单为零授权。启动器根据启动方传入的一对一 Profile / provider 绑定识别角色。受信来源按路径及摘要校验，同名条目不能替代获准来源。MCP 可授权整个服务器，来源支持工具限制时还可缩小到指定工具。
 - **保留真实 Codex 会话。** 新建和恢复受管会话时，启动器在模型调用前校验原生目录，绑定或来源异常会阻止启动。继续使用主机 Codex CLI、app-server 和已有的 ChatGPT 登录。角色在原生会话中只看得到、也只能调用自己的授权项。撤销授权后，重开会话会重新校验。直接用 shell 读取 SKILL.md 的能力取决于文件权限和原有沙箱。
-- **在一个界面管理角色。** 从左侧栏打开 Robots，按分类查看角色和使用中的会话。新建或编辑时可以设置名字、分类、系统提示词、模型、该模型支持的思考强度，以及技能和 MCP。搜索候选来源、展开列表、核对路径与摘要后保存。
+- **在一个界面管理角色。** 从左侧栏打开 Robots，按分类查看角色和使用中的会话。按名字、分类、模型、提供方、Skill 或 MCP 搜索角色，配置提示词、模型和思考强度。搜索候选来源、展开列表、核对路径与摘要后保存。
 - **按工作区组队。** 新建工作区时选择负责人，在第一条消息写下目标。负责人与用户对齐需求，从同分类中派遣成员并接收任务回报。同一任务可续派和合并回报。
 - **跟随 Paseo 语言。** 在「设置 → 通用 → 语言」切换 English 或简体中文。界面标签、授权说明、插件生成的配置诊断会跟随切换。已保存的角色名、分类、系统提示词及 Skill/MCP 标识保留原文；新团队的负责人指令与任务回报使用创建工作区时的语言。未记录语言的旧团队延续中文回报，历史消息保留原文。上游工具返回的原始诊断可能使用它自己的语言。
 
@@ -21,19 +40,21 @@ Robots 把一个 Paseo Agent Profile 变成一个有明确职责和权限的 Cod
 将项目检出或解压到要长期保留的目录，在此目录打开可使用终端的本地编码助手，复制下面整段。Paseo 的插件信任弹窗由使用者确认。
 
 ```text
-请从当前目录为我安装 Robots for Paseo，包括适用于此构建的模型菜单补丁。先阅读 README.zh-CN.md，核对 paseo-plugin.json 的 id 和本机 Paseo、Codex、Python、Node 版本。识别正在使用的主机，备份该主机配置及已有 Robots 策略到仅自己可读的目录，只报告备份路径。保留原 Profile/provider ID、会话、登录和授权。用官方 paseo plugin install 从当前目录安装，核对运行状态。如果客户端已提供 addModelPickerFilter，就使用原生接口。否则按 README 的命令为精确匹配的 macOS 0.20.3 构建准备、安装并验证项目内的补丁；已有备份先检查 status，遇到不匹配就保留可用的插件并报告原因。不要覆盖未知文件、关闭系统安全检查、打印密钥或中断运行中的会话。最后列出插件状态、补丁状态、备份位置、撤销命令和需我完成的信任或重新打开客户端步骤。
+请从当前目录为我安装 Robots for Paseo，包括适用于此构建的模型菜单补丁。先阅读 README.zh-CN.md，核对 paseo-plugin.json 的 id 和本机 Paseo、所选提供方 CLI、Python 和 Node 版本。识别正在使用的主机，备份该主机配置及已有 Robots 策略到仅自己可读的目录，只报告备份路径。保留原 Profile/provider ID、会话、登录和授权。用官方 paseo plugin install 从当前目录安装，核对运行状态。如果客户端已提供 addModelPickerFilter，就使用原生接口。否则按 README 的命令为精确匹配的 macOS 0.20.3 构建准备、安装并验证项目内的补丁；已有备份先检查 status，遇到不匹配就保留可用的插件并报告原因。不要覆盖未知文件、关闭系统安全检查、打印密钥或中断运行中的会话。最后列出插件状态、补丁状态、备份位置、撤销命令和需我完成的信任或重新打开客户端步骤。
 ```
 
 ## 手动安装与验证
 
-在运行 Paseo daemon 的 macOS 主机上操作。当前组合经 Paseo Desktop 0.21.3 与 Codex 0.177.4 验证，早期验收使用 Codex 0.173.0。需要 Python 3.11 或以上；补丁另需 Node.js。确认 daemon 的 PATH 可找到 python3、codex 和 paseo，并使用已登录的 Codex。若 daemon 使用自定义 PASEO_HOME，CLI 需用对应的 --home 或 --host。
+主机需要 Paseo 0.18.2 及以上版本、Python 3.11 及以上版本。请让 daemon 能运行 `python3`、`paseo` 和所选提供方的 CLI。先启用提供方并登录，再选择模型。仅使用其他提供方时，无需安装 Codex。可选 macOS 补丁另需 Node.js。自定义 PASEO_HOME 时，CLI 需用对应的 `--home` 或 `--host`。
+
+从 [v1.10.0 发布页](https://github.com/Yaoluolong/Robots/releases/tag/v1.10.0) 下载安装包，对照 SHA256SUMS 核对后解压到长期保留的目录，在该目录执行以下命令。
 
 ```sh
 paseo plugin install "$PWD"
 paseo plugin ls codex-role-allowlist --json
 ```
 
-在已连接的 Paseo 客户端信任 Robots，从侧栏打开它以初始化主机运行目录。首次安装没有预置角色。创建角色后先保存空名单，再按职责授予需要的来源。插件读取本机候选来源，将策略和受管启动器写入 daemon 目录下的 role-allowlist，将角色与 provider 配置写入该主机的 config.json。请保留安装目录、daemon 目录及 Codex 会话存储。升级现有安装前备份这些配置，沿用原主机及绑定。可选的 Codex 管理技能位于 [robots-manager](skills/robots-manager/SKILL.md)。
+在已连接的客户端信任 Robots，从侧栏打开它以初始化主机运行目录。首次安装没有预置角色。新建 Codex 角色从空授权开始，编辑器会更新主机的 Profile 和提供方绑定。其他角色保存到 daemon 目录的 `role-allowlist/native-roles.json`。升级前备份主机配置和 `role-allowlist/`，保留安装目录和会话存储。原目录更新后运行 `paseo plugin reload codex-role-allowlist`。可选管理技能见 [robots-manager](skills/robots-manager/SKILL.md)。
 
 ### Codex 升级兼容
 

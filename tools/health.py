@@ -9,6 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'launcher'))
 from policy import Denied, Policy, checked_skill, load_json, server_definition
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from native_roles import read_native, native_issue
 from paseo_skills import bundled_skills, controlled, refresh
 
 
@@ -54,7 +56,7 @@ def role_issue(home, provider, *, config=None, policy=None):
         return '角色配置缺失或格式无效，请检查该主机的 Robots 安装'
 
 
-def audit(home, *, roles_only=False):
+def audit(home, *, roles_only=False, team=False):
     home = Path(home)
     directory = home / 'role-allowlist'
     config = load_json((home / 'config.json').read_bytes())
@@ -65,7 +67,14 @@ def audit(home, *, roles_only=False):
         issue = role_issue(home, provider, config=config, policy=policy)
         roles.append({'provider': provider, 'profile': role['profile'], 'name': profile.get('name', provider),
                       'ok': issue is None, 'issue': issue})
+    _, native = read_native(directory / "native-roles.json", config)
+    for ident, role in native.items():
+        issue = native_issue(role["engine"], config)
+        roles.append(dict(provider=role["engine"], profile=ident, name=role["name"], ok=issue is None, issue=issue))
     result = {'roles': roles, 'sources': [], 'installationIssues': []}
+    if team:
+        # Only the internal team hook needs prompts. Public reports stay redacted.
+        result["native"] = native
     if not roles_only:
         for entry in load_json((directory / 'sources.json').read_bytes()):
             ref = entry['ref']; issue = None
@@ -103,12 +112,13 @@ def main():
     parser.add_argument('--roles-only', action='store_true')
     parser.add_argument('--refresh-paseo-skills', action='store_true',
                         help='Refresh only explicitly trusted bundled Paseo skills before task preflight')
+    parser.add_argument('--team', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
         home = args.home.resolve(strict=True)
         if args.refresh_paseo_skills:
             refresh(home / 'role-allowlist')
-        report = audit(home, roles_only=args.roles_only)
+        report = audit(home, roles_only=args.roles_only, team=args.team)
         print(json.dumps(report, ensure_ascii=False))
         return 0 if report['ok'] else 1
     except (Denied, OSError, ValueError, KeyError, TypeError):

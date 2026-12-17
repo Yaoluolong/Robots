@@ -4,10 +4,10 @@
     "paseo": ">=0.18.2"
   },
   "name": "Robots",
-  "description": "Manage Codex roles, Skills and MCP permissions, and coordinate teams in Paseo.",
+  "description": "Coordinate teams across Codex, Claude Code, GitHub Copilot, OpenCode and Pi, track tasks and manage Codex tool access.",
   "translations": {
     "zh-CN": {
-      "description": "管理 Codex 角色、Skills 和 MCP 权限，并在工作区中协调团队。",
+      "description": "用 Codex、Claude Code、GitHub Copilot、OpenCode 和 Pi 组建团队，并行派工、跟踪回报，管理 Codex 工具授权。",
       "media": [
         "assets/robots.zh-CN.png"
       ]

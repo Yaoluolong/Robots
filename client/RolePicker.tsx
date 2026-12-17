@@ -4,7 +4,7 @@ import { useRef, useState, type ComponentRef } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Icon, ScrollView, SettingsRow, TextInput } from "@getpaseo/plugin/client/ui";
 import type { PluginTheme } from "@getpaseo/plugin";
-import type { EditorState } from "../shared/editor";
+import { engineNames, type EditorState } from "../shared/editor";
 import { RoleDropdown } from "./web";
 
 type Role = EditorState["profiles"][number];
@@ -22,7 +22,7 @@ export function RolePicker({roles, value, disabled, colors, onSelect}: {
   const terms = search.normalize("NFKC").toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
   const groups = new Map<string, Role[]>();
   for (const role of roles) {
-    const text = (role.name + " " + role.category).normalize("NFKC").toLocaleLowerCase();
+    const text = (role.name + " " + role.category + " " + engineNames[role.engine ?? "codex"] + " " + role.model).normalize("NFKC").toLocaleLowerCase();
     if (!terms.every(term => text.includes(term))) continue;
     const group = groups.get(role.category) ?? [];
     group.push(role);
@@ -92,6 +92,7 @@ export function RolePicker({roles, value, disabled, colors, onSelect}: {
                 opacity:role.issue ? 0.6 : 1, backgroundColor:value===role.id ? colors.surface2 : "transparent"}}>
               <View style={{flex:1, gap:3}}>
                 <Text style={{color:colors.foreground, fontSize:14}}>{role.name}</Text>
+                <Text style={{color:colors.foregroundMuted, fontSize:12}}>{engineNames[role.engine ?? "codex"]} · {role.model}</Text>
                 {!!role.issue && <Text style={{color:colors.statusDanger, fontSize:12}}>{diagnostic(role.issue, locale)}</Text>}
               </View>
               {value===role.id && <Icon name="Check" size={16} color={colors.accent} />}

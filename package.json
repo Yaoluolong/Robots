@@ -1,6 +1,6 @@
 {
   "name": "paseo-codex-role-allowlist",
-  "version": "1.9.1",
+  "version": "1.10.0",
   "private": true,
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -14,7 +14,7 @@
     "@types/react-native": "^0.72.8",
     "typescript": "5.9.3"
   },
-  "description": "Manage Codex roles, source-bound Skills and MCP grants, and workspace teams in Paseo.",
+  "description": "Coordinate mixed-provider teams and manage role-scoped Codex Skills and MCP access in Paseo.",
   "files": [
     "paseo-plugin.json",
     "index.client.tsx",

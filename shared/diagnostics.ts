@@ -1,6 +1,17 @@
 // Python helpers and older daemons return these messages over the editor RPC.
 // Match whole diagnostics so paths, identifiers and user-written content stay intact.
 const english: Record<string, string> = {
+  "不支持此提供方": "Unsupported provider.",
+  "更换提供方请新建角色": "Create a new role to change providers.",
+  "原生角色文件必须由当前用户控制": "The current user must control the native role file.",
+  "原生角色配置格式无效": "Invalid native role file.",
+  "原生角色 ID 无效或冲突": "Invalid or conflicting native role ID.",
+  "原生角色配置包含无效字段": "Invalid native role fields.",
+  "原生角色使用提供方权限，不能设置 Codex 白名单": "Native roles use provider permissions and cannot use Codex grants.",
+  "请先修复 Codex 启动配置": "Check the Codex launcher settings.",
+  "创建 Codex 角色需要先安装 Codex CLI": "Install the Codex CLI to create a Codex role.",
+  "模型不支持已选思考强度，请重新选择": "Choose a reasoning effort supported by this model.",
+
   "已有受管角色记录但策略缺失，请恢复原 policy.json": "Managed roles already exist. Restore the original policy.json.",
   "Paseo 主机的 PATH 中缺少 Codex CLI": "Codex CLI is missing from the Paseo host’s PATH.",
   "配置已写入；主机重载失败。恢复连接后重新载入 Robots 可重试": "Configuration saved. The host reload failed. Reconnect and reload Robots.",
@@ -91,6 +102,10 @@ export function diagnostic(input: string, locale: string): string {
     return message;
   }
   const templates: [RegExp, string][] = [
+    [/^请先在 Paseo 启用 (.+)$/, "Enable $1 in Paseo."],
+    [/^(.+) 已绑定其他提供方$/, "$1 is bound to a different provider."],
+    [/^(.+) 暂不可用，请检查 Paseo 提供方设置、安装和登录状态$/, "$1 is unavailable. Check installation, sign-in and provider settings in Paseo."],
+    [/^提供方未列出模型 (.+)，请重新选择$/, "The provider does not list $1. Choose another model."],
     [/^配置已变化，请重新载入：(.+)$/, "Configuration changed. Reload: $1"],
     [/^无法读取或保存角色配置，请检查策略和来源文件（(.+)）$/, "Could not read or save the role. Check the policy and source files ($1)."],
     [/^请移除或重新登记已失效的来源：(.+)$/, "Remove or re-register the invalid source: $1"],

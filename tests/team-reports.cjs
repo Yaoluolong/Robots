@@ -77,3 +77,13 @@ test('English reports combine pending updates and preserve member-written text',
   await f.report("b","Beta"); await f.report("c","Gamma"); await f.finish(f.last());
   assert.match(f.sent.get(f.last()), /2 updates combined.*Beta.*Gamma/s);
 });
+
+test('a silent follow-up does not inherit the previous assignment outcome',async()=>{
+  const f=fixture();
+  await f.report('1','done',{assignment:'old'});
+  await f.report('2','',{assignment:'next'});
+  const [record]=Object.values(f.metadata);
+  assert.equal(record.assignment,'next');
+  assert.equal(record.lastKind,null);
+  assert.equal(f.sent.size,1);
+});

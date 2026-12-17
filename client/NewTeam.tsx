@@ -4,14 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import { TeamRowLayout } from "./web";
 import { useQuery } from "@tanstack/react-query";
 import { useNewWorkspace, usePaseo, useRpc, type PluginNewWorkspaceItemProps } from "@getpaseo/plugin/client";
-import { SettingsAction, SettingsCard, SettingsRow, SettingsSection } from "@getpaseo/plugin/client/ui";
-import { editorRpc } from "../shared/editor";
+import { SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSwitch, ScrollView } from "@getpaseo/plugin/client/ui";
+import { teamSchema, type Team } from "../shared/team";
+import { editorRpc, engineNames } from "../shared/editor";
 import { useTeamComposer } from "./TeamComposer";
 import { RolePicker } from "./RolePicker";
 import { syncTeamSelection, type ComposerSelection } from "./team-selection";
 
 export function NewTeam({theme}: PluginNewWorkspaceItemProps) {
-  const {t, locale} = useRobotText();
+  const {t,locale} = useRobotText();
+  const language = locale.startsWith("zh") ? "zh-CN" : "en";
   const workspace = useNewWorkspace();
   const paseo = usePaseo();
   const read = useRpc(editorRpc);
@@ -21,22 +23,32 @@ export function NewTeam({theme}: PluginNewWorkspaceItemProps) {
   const failed = useRef<string | null>(null);
   const pending = useRef<Promise<void>>(Promise.resolve());
   const query = useQuery({ queryKey:["role-permissions", workspace.host.id], queryFn:() => read({action:"read"}), refetchInterval:10_000 });
-  const team = workspace.metadata["robots.team"];
-  const lead = team && typeof team === "object" && !Array.isArray(team) ? String(team.lead ?? "") : "";
-  const language = locale.toLowerCase().startsWith("zh") ? "zh-CN" : "en";
-  const savedLanguage = team && typeof team === "object" && !Array.isArray(team) ? team.language : undefined;
-  // A draft can keep its selected lead while the user changes the client language.
-  useEffect(() => {
-    if (lead && language !== savedLanguage) {
-      void workspace.setMetadata({"robots.team":{lead,language}}).catch(e=>setError(String(e)));
-    }
-  }, [workspace.setMetadata, lead, language, savedLanguage]);
-  const robots = (query.data?.profiles ?? []).filter(p => p.state === "managed");
+  const team = teamSchema.safeParse(workspace.metadata["robots.team"]).data;
+  const lead = team?.lead ?? "";
+  const members = team?.members;
+  useEffect(()=>{
+    if (lead && team && language!==team.language)
+      void workspace.setMetadata({"robots.team":{...team,language}}).catch(e=>setError(String(e)));
+  },[workspace.setMetadata,lead,language,team?.language]);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  async function select(next:Team | null) {
+    setSaveError("");
+    setSaving(true);
+    try { await workspace.setMetadata({"robots.team":next ? {...next,language} : null}); }
+    catch (e) { setSaveError(t("saveFailure") + String(e)); }
+    finally { setSaving(false); }
+  }
+  const robots = (query.data?.profiles ?? []).filter(p => p.state === "managed" || p.state === "native");
   const role = robots.find(p => p.id === lead);
+  const candidates = robots.filter(p=>p.category===role?.category && p.id!==lead);
+  const available = candidates.filter(p=>!p.issue && p.engine===role?.engine).map(p=>p.id);
+  const missing = members?.filter(id=>!candidates.some(p=>p.id===id)) ?? [];
   const readComposer = useTeamComposer(workspace.host.id);
   const original = useRef<{host: string; selection: ComposerSelection} | null>(null);
   const provider = role?.provider, model = role?.model, thinking = role?.thinkingOptionId;
   const issue = role?.issue;
+  const mode = role?.state==="native" ? undefined : "auto-review";
   const host = workspace.host.id;
   useEffect(() => paseo.providers.subscribe(update => {
     if (failed.current && update.entries.some(entry => entry.provider === failed.current && entry.status === "ready")) {
@@ -59,7 +71,7 @@ export function NewTeam({theme}: PluginNewWorkspaceItemProps) {
         original.current = {host, selection:{provider:current.provider ?? "codex", model:current.model,
           thinking:current.thinking, mode:current.mode}};
       }
-      const desired = lead ? {provider:provider!, model, thinking, mode:"auto-review"} : original.current?.selection;
+      const desired = lead ? {provider:provider!, model, thinking, mode} : original.current?.selection;
       if (desired) await syncTeamSelection({read:readComposer, desired, active:() => active,
         refresh:providerId => paseo.providers.refresh({providers:[providerId]})});
       if (active && !lead) original.current = null;
@@ -75,19 +87,38 @@ export function NewTeam({theme}: PluginNewWorkspaceItemProps) {
       }
     });
     return () => { active = false; };
-  }, [lead, provider, model, thinking, issue, readComposer, host, paseo, attempt]);
+  }, [lead, provider, model, thinking, mode, issue, readComposer, host, paseo, attempt]);
   return <SettingsSection title={t("team")} testID="robots-team-field">
     <TeamRowLayout />
     <SettingsCard>
-    <RolePicker key={host} roles={robots} value={lead} disabled={query.isLoading} colors={theme.colors}
+    <RolePicker key={host} roles={robots} value={lead} disabled={query.isLoading || saving} colors={theme.colors}
       onSelect={id => {
         if (id === lead) {retry(value => value + 1); return;}
         setError("");
-        void workspace.setMetadata({"robots.team":id ? {lead:id, language} : null}).catch(e=>setError(String(e)));
+        void select(id ? {lead:id} : null);
       }} />
-    {lead && <SettingsRow label={t("firstMessage")} hint={t("teamHint")} />}
+    {role && <>
+      <SettingsSwitch label={t("specify")} testID="robots-fixed-roster" disabled={saving} value={!!members}
+        hint={members ? (members.length ? t("fixedHint",{count:members.length}) : t("solo")) :
+          t("autoHint",{category:role.category,count:available.length})}
+        onValueChange={fixed=>void select(fixed ? {lead,members:available} : {lead})} />
+      {candidates.some(p=>p.engine!==role.engine) && <SettingsRow label={t("mixed")}
+        hint={t("mixedHint")} />}
+      {members && <ScrollView style={{maxHeight:230}} keyboardShouldPersistTaps="handled">
+        {candidates.map(p=><SettingsSwitch key={p.id} testID={"robots-member-"+p.id}
+          label={p.name} hint={[engineNames[p.engine ?? "codex"],p.model,p.thinkingOptionId].filter(Boolean).join(" · ")} error={p.issue ? diagnostic(p.issue,locale) : undefined}
+          disabled={saving || (!!p.issue && !members.includes(p.id))} value={members.includes(p.id)}
+          onValueChange={checked=>void select({lead,members:checked ? [...members,p.id] : members.filter(id=>id!==p.id)})} />)}
+        {missing.map(id=><SettingsAction key={id} label={id} error={t("missingMember")}
+          actionLabel={t("removeMember")} disabled={saving} onPress={()=>void select({lead,members:members.filter(item=>item!==id)})} />)}
+        {!candidates.length && !missing.length && <SettingsRow label={t("noMembers")} />}
+      </ScrollView>}
+      <SettingsRow label={t("firstMessage")} hint={t("boardHint")} />
+    </>}
+    {!!saveError && <SettingsRow label={t("teamConfig")} error={saveError} />}
+    {!!lead && !role && query.isSuccess && <SettingsRow label={t("leadGone")} error={t("selectAnother")} />}
     {syncing && <SettingsRow label={t("syncing")} />}
-    {(error || query.error) && <SettingsAction label={t("teamConfig")} error={diagnostic(error || query.error?.message || "", locale)}
+    {(error || query.error) && <SettingsAction label={t("teamConfig")} error={diagnostic(error || query.error?.message || "",locale)}
       actionLabel={t("retry")} onPress={() => {void query.refetch(); retry(value => value + 1);}} />}
   </SettingsCard></SettingsSection>;
 }

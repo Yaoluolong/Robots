@@ -71,7 +71,7 @@ export function createReportDelivery() {
       const detail=status==="completed" ? "" : u.outcome.kind==="failed" ? u.outcome.error.code || "" : "";
       const text=[u.text.trim(),detail].filter(Boolean).join("\n").replace(/\r\n/g,"\n");
       if (!s.turns.includes(u.turnId)) {
-        if (u.assignment && u.assignment!==s.assignment) {s.assignment=u.assignment;s.seen=[];}
+        if (u.assignment && u.assignment!==s.assignment) {s.assignment=u.assignment;s.seen=[];s.lastKind=null;}
         if (s.lastKind!==status && (text || status!=="completed")) s.seen=[];
         const fingerprint=hash(status+"\0"+text);
         if ((text || status!=="completed") && !s.seen.includes(fingerprint)) {

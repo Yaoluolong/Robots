@@ -8,7 +8,7 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { GrantSection } from "./GrantSection";
 import { RoleList } from "./RoleList";
-import { editorRpc, type EditorAction, type Fields, type Grant } from "../shared/editor";
+import { editorRpc, engines, engineNames, type Engine, type EditorAction, type Fields, type Grant } from "../shared/editor";
 
 type Draft = { revision: string; grants: Grant[] };
 
@@ -58,9 +58,12 @@ function RoleEditor({ hostId, colors }: { hostId: string; colors: PluginSurfaceP
     onError: (error) => { setMessage(""); setProblem(error.message); },
   });
   const data = snapshot.data;
-  const modelProvider = data?.profiles.find(p => p.id === selected)?.provider || "codex";
+  const existing = data?.profiles.find(p=>p.id===selected);
+  const engine = fields?.engine ?? existing?.engine ?? "codex";
+  const native = engine !== "codex";
+  const modelProvider = existing?.provider ?? engine;
   const catalog = useQuery({
-    queryKey:["robots-models", hostId, modelProvider], enabled:!!selected,
+    queryKey:["robots-models", hostId, modelProvider], enabled:selected==="@new" || existing?.state==="managed" || existing?.state==="native",
     queryFn:async () => {
       const result = await paseo.providers.listModels(modelProvider);
       if (result.error) throw new Error(result.error);
@@ -80,9 +83,9 @@ function RoleEditor({ hostId, colors }: { hostId: string; colors: PluginSurfaceP
 
   const creating = selected === "@new";
   const activeCategory = data.profiles.some(role => role.category === category) ? category : null;
-  const baseFields = {name: "", category: activeCategory ?? (data.profiles.some(p => p.category === "游戏开发") || locale.startsWith("zh") ? "游戏开发" : "Game Development"), model: "", thinkingOptionId:null, systemPrompt: ""};
+  const baseFields = {engine, name: "", category: activeCategory ?? (data.profiles.some(p => p.category === "游戏开发") || locale.startsWith("zh") ? "游戏开发" : "Game Development"), model: "", thinkingOptionId:null, systemPrompt: ""};
   const profile = creating ? {...baseFields, id: "", provider: "", state: "managed", grants: [] as Grant[]} :
-    data.profiles.find(p => p.id === selected);
+    existing;
   const busy = change.isPending || snapshot.isFetching;
   function open(id: string) {
     select(id); setFormRevision(data!.revision); setFields(null); setDraft(null); setProblem(""); setMessage("");
@@ -90,7 +93,7 @@ function RoleEditor({ hostId, colors }: { hostId: string; colors: PluginSurfaceP
   }
   if (!profile) return <RoleList hostId={hostId} state={data} colors={colors} category={activeCategory}
     setCategory={setCategory} open={open} busy={busy} />;
-  const values: Fields = fields ?? {name: profile.name, category: profile.category, model: profile.model,
+  const values: Fields = fields ?? {engine, name: profile.name, category: profile.category, model: profile.model,
     thinkingOptionId:profile.thinkingOptionId ?? null, systemPrompt: profile.systemPrompt};
   const modelId = values.model.trim();
   const models = catalog.data ?? [];
@@ -105,7 +108,7 @@ function RoleEditor({ hostId, colors }: { hostId: string; colors: PluginSurfaceP
   const modelChanged = creating || modelId !== profile.model || strength !== (profile.thinkingOptionId ?? "");
   const invalidChoice = modelChanged && (!model || missingStrength || catalog.isError);
   const dirty = !!(fields || draft);
-  const grants = draft?.grants ?? profile.grants;
+  const grants = native ? [] : draft?.grants ?? profile.grants;
   const update = (id: string, next: Grant | null) => {
     const updated = grants.filter(g => g.id !== id);
     if (next) updated.push(next);
@@ -116,18 +119,26 @@ function RoleEditor({ hostId, colors }: { hostId: string; colors: PluginSurfaceP
     setMessage(""); setProblem("");
   };
   const count = (type: "skill" | "mcp") => data.options.filter(o => o.kind === type && grants.some(g => g.id === o.id)).length;
-  const status = profile.state === "managed" ? t("bound") : profile.state === "unbound" ? t("binding") : t("unmanaged");
+  const status = native ? engineNames[engine]+" · "+t("native") : profile.state === "managed" ? t("bound") : profile.state === "unbound" ? t("binding") : t("unmanaged");
   return <>
     <SettingsSection title={creating ? t("newRole") : profile.name}><SettingsCard>
       <SettingsAction label={creating ? t("newDraft") : status} hint={profile.id || undefined} actionLabel={dirty ? t("discardBack") : t("back")}
         disabled={busy} onPress={() => open("")} />
     </SettingsCard></SettingsSection>
-    {profile.state === "managed" ? <>
+    {profile.state === "managed" || profile.state === "native" ? <>
       <SettingsSection title={t("configuration")}><SettingsCard>
         {([["name", t("name")], ["category", t("category")]] as const).map(([key, label]) =>
           <SettingsInput key={key + formKey} label={label} initialValue={values[key]} disabled={busy}
             onChangeText={value => setFields({...values, [key]:value})} />)}
-        <SettingsSelect label={t("model")} value={model?.id || modelId || t("chooseModel")}
+        <SettingsSelect<Engine> label={t("provider")} value={engine} disabled={busy || !creating}
+          options={engines.map(value=>({value,label:engineNames[value]}))}
+          hint={creating ? t("providerHint") : t("locked")}
+          onValueChange={next=>{
+            if (!creating || next===engine) return;
+            setFields({...values, engine:next, model:"", thinkingOptionId:null});
+            setAdding(false); setProblem(""); setMessage("");
+          }} />
+        <SettingsSelect key={modelProvider} label={engineNames[engine]+" "+t("model")} value={model?.id || modelId || t("chooseModel")}
           disabled={busy || catalog.isError || !models.length}
           options={models.map(m => ({value:m.id, label:m.label || m.id}))}
           hint={catalog.isLoading ? t("loadingModels") :
@@ -150,6 +161,9 @@ function RoleEditor({ hostId, colors }: { hostId: string; colors: PluginSurfaceP
           accessibilityLabel={t("prompt")} placeholder={t("promptHint")} onChangeText={(value: string) => setFields({...values, systemPrompt:value})}
           style={{minHeight:110, padding:10, color:colors.foreground, borderWidth:1, borderRadius:6, borderColor:colors.border}} /></SettingsRow>
       </SettingsCard></SettingsSection>
+      {native ? <SettingsSection title={t("grants")}><SettingsCard>
+        <SettingsRow label={t("native")} hint={t("nativeHint")} />
+      </SettingsCard></SettingsSection> : <>
       <SettingsSection title={t("grants")}><SettingsCard>
         <SettingsRow label={t("grantCount", {skills:count("skill"), servers:count("mcp")})}
           hint={t("grantHint")} />
@@ -158,6 +172,7 @@ function RoleEditor({ hostId, colors }: { hostId: string; colors: PluginSurfaceP
       </SettingsCard></SettingsSection>
       {(["skill", "mcp"] as const).map(kind => <GrantSection key={selected + kind} kind={kind}
         options={data.options} grants={grants} saved={profile.grants} busy={busy} showDetails={showDetails} update={update} />)}
+      </>}
       <SettingsSection title={t("changes")}><SettingsCard>
         <SettingsAction label={dirty ? t("unsaved") : t("settings")} actionLabel={creating ? t("create") : t("save")}
           disabled={busy || invalidChoice || !values.name.trim() || !values.model.trim() || !values.category.trim() || (!creating && !dirty)}
@@ -169,7 +184,7 @@ function RoleEditor({ hostId, colors }: { hostId: string; colors: PluginSurfaceP
         {problem && <SettingsAction label={t("updateFailed")} error={diagnostic(problem, locale)} actionLabel={t("reload")}
           hint={t("reloadHint")} disabled={busy} onPress={reload} />}
       </SettingsCard></SettingsSection>
-      <SettingsSection title={t("addSource")}><SettingsCard>
+      {!native && <SettingsSection title={t("addSource")}><SettingsCard>
         <SettingsSwitch label={t("registerNew")} value={adding} disabled={busy}
           onValueChange={setAdding} />
         {adding && <>
@@ -185,9 +200,9 @@ function RoleEditor({ hostId, colors }: { hostId: string; colors: PluginSurfaceP
             onPress={() => change.mutate({ action: "register", revision: formRevision,
               kind, path: sourcePath.trim(), name: kind === "mcp" ? serverName.trim() : "" })} />
         </>}
-      </SettingsCard></SettingsSection>
+      </SettingsCard></SettingsSection>}
       {!creating && <SettingsSection title={t("deleteRole")}><SettingsCard>
-        {confirmDelete && <SettingsAction label={t("deleteHint")} actionLabel={t("cancel")} onPress={() => setConfirmDelete(false)} />}
+        {confirmDelete && <SettingsAction label={native ? t("nativeDelete") : t("deleteHint")} actionLabel={t("cancel")} onPress={() => setConfirmDelete(false)} />}
         <SettingsAction label={profile.name} actionLabel={confirmDelete ? t("confirmDelete") : t("deleteRole")} disabled={busy}
           onPress={() => confirmDelete ? change.mutate({action:"delete", revision:formRevision, profile:profile.id}) : setConfirmDelete(true)} />
       </SettingsCard></SettingsSection>}

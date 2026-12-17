@@ -45,6 +45,16 @@ test("reopen reuses an identical wrap and rejects a substituted launch binding",
   assert.deepEqual(initial.wrap, [...command, "--bound-command", home]);
   assert.deepEqual(await open({request:initial}, {}), initial);
   await assert.rejects(open({request:{...initial, wrap:["/other"]}}, {}), /Conflicting launch/);
+  const shared = {provider:"claude", cwd:home, metadata:{"robots.lead":"robot-native-"+"a".repeat(32)},
+    appendSystemPrompt:["existing host instruction"]};
+  const native = await open({request:shared}, {});
+  assert.deepEqual(native.appendSystemPrompt, ["existing host instruction", "team prompt"]);
+  assert.equal(native.wrap, undefined);
+  assert.equal(native.env, undefined);
+  assert.equal(await open({request:native}, {}), undefined);
+  assert.equal(await open({request:{...shared,metadata:{}}}, {}), undefined);
+  assert.equal(await open({request:{...shared,purpose:"history"}}, {}), undefined);
+  await assert.rejects(open({request:{...shared,capabilities:{appendSystemPrompt:false}}}, {}), /不支持负责人指令/);
   command[1] = path.join(home, "elsewhere/launcher/main.py");
   saveConfig();
   await assert.rejects(open({request}, {}), /Invalid allowlist launcher binding/);

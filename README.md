@@ -4,15 +4,26 @@
 
 English · [简体中文](README.zh-CN.md)
 
-Give each Paseo Codex agent profile a job and a tool budget. A gameplay programmer can use development Skills and a debugger MCP while a unit-test role in the same repository sees only its test Skills and no MCP servers.
+Give a team of coding agents one goal in [Paseo](https://paseo.sh/). Pick a lead, give each member a job, and track parallel tasks from the **Robots team** panel. Roles can use **Codex, Claude Code, GitHub Copilot, OpenCode or Pi**.
 
-**Robots supports Codex roles only.** Role editing, per-role Skills and MCP allowlists, and workspace teams require the Codex CLI and app-server. Managed roles can use a custom Paseo provider that extends `codex`.
+[Walkthrough](#build-a-team) · [Install](#manual-installation) · [Release archive](https://github.com/Yaoluolong/Robots/releases/tag/v1.10.0) · [Verification](docs/acceptance.md)
+
+## Build a team
+
+1. Open **Robots → New Robot**. Choose a provider, select one of its models and describe the role. To switch an existing role to another provider, create a new role.
+2. Put the roles in one category. For example, a Claude Code lead can delegate game rules to a Codex designer and test cases to an OpenCode tester. Automatic selection stays within the lead’s provider. Turn on **Select members** and explicitly select the other providers. Clear all selections for a solo lead.
+3. Give the lead a goal and acceptance criteria. The lead can send up to four independent tasks in a batch. Assign overlapping edits in sequence because members share the working directory.
+4. Open **Robots team** or search for **Robots · Team tasks** in the Command Center. Filter tasks by status, open member chats and check the deliverables. An idle session alone does not confirm a report.
+
+[![Robots role management in Paseo](assets/robots.png)](assets/robots.png)
+
+**Permissions and data.** Only managed Codex roles use the Robots Skills and MCP allowlist. Other roles use their provider’s permissions and approvals. Selected providers may receive role instructions, tasks, reports and tool output. Confirm they can access the project before mixing providers.
 
 ## Features
 
-- **Isolate Skills and MCP by role.** Each managed role has its own allowlist. An empty list grants zero access. The launcher binds a saved profile to a unique provider and checks trusted sources by path and digest. A same-named source cannot replace a grant. Authorize an MCP server or narrow the grant to specific tools when the source supports it.
+- **Isolate Skills and MCP by Codex role.** Each managed role has its own allowlist. An empty list grants zero access. The launcher binds a saved profile to a unique provider and checks trusted sources by path and digest. A same-named source cannot replace a grant. Authorize an MCP server or narrow the grant to specific tools when the source supports it.
 - **Keep native Codex sessions.** The launcher checks the catalog before the first model call on new and resumed managed sessions. An invalid binding or source blocks launch. Roles use the host’s Codex CLI, app-server and existing ChatGPT login. A role can discover and invoke only its authorized native Skills and MCPs. Reopening the session revalidates its grants, including revocations. Direct shell reads of SKILL.md follow the host filesystem permissions and sandbox.
-- **Configure a role in one place.** Open Robots in the sidebar. Browse category tabs and session counts, then create or edit a role’s name, category, prompt, model, supported reasoning effort, Skills and MCP servers. Search, expand and inspect sources before granting access.
+- **Configure a role in one place.** Open Robots in the sidebar. Search by name, category, provider, model, Skill or MCP. Edit the role’s instructions and supported reasoning effort. Search, expand and inspect sources before granting access.
 - **Delegate in a workspace.** Select a lead when creating a workspace and describe your goal in the first message. The lead clarifies requirements, assigns members from the same category and receives reports. Follow-ups reuse the task and pending updates can be combined.
 - **Use the host language.** Select English or Simplified Chinese in Settings → General → Language. Plugin controls, permissions and configuration diagnostics follow Paseo. Saved role names, categories, prompts and resource identifiers retain their original text. Team instructions and new task reports use the language saved with the workspace draft. Older teams without a saved language keep Chinese reports. Earlier messages keep their original text. Third-party diagnostics can retain their source language.
 
@@ -21,19 +32,21 @@ Give each Paseo Codex agent profile a job and a tool budget. A gameplay programm
 Check out or unpack this project in a permanent directory on the daemon host. Open a terminal-capable coding assistant there and paste this prompt. Approve the Paseo client’s plugin trust dialog when it appears.
 
 ```text
-Install Robots for Paseo from this directory, including the model picker patch when compatible. Read README.md, verify the manifest ID and the installed Paseo, Codex, Python and Node versions. Identify the active daemon and privately back up its configuration and existing Robots policy. Report backup paths only. Preserve profile/provider IDs, sessions, login and grants. Use the official paseo plugin install for this directory and verify plugin status. Use the native addModelPickerFilter API if the client has it. Otherwise follow this README to prepare, install and verify the bundled patch only on its exact supported macOS 0.20.3 build. If a backup exists, check status first. On a mismatch, keep the plugin installed and report why the patch was skipped. Preserve unknown files, system security settings and active sessions, and keep secrets out of output. Report plugin and patch status, backup location, rollback command and any trust or client reopen step I must perform.
+Install Robots for Paseo from this directory, including the model picker patch when compatible. Read README.md, verify the manifest ID and the installed Paseo, provider CLI, Python and Node versions. Identify the active daemon and privately back up its configuration and existing Robots policy. Report backup paths only. Preserve profile/provider IDs, sessions, login and grants. Use the official paseo plugin install for this directory and verify plugin status. Use the native addModelPickerFilter API if the client has it. Otherwise follow this README to prepare, install and verify the bundled patch only on its exact supported macOS 0.20.3 build. If a backup exists, check status first. On a mismatch, keep the plugin installed and report why the patch was skipped. Preserve unknown files, system security settings and active sessions, and keep secrets out of output. Report plugin and patch status, backup location, rollback command and any trust or client reopen step I must perform.
 ```
 
 ## Manual installation
 
-Use the macOS host running the Paseo daemon. Codex 0.177.4 is verified with Paseo Desktop 0.21.3. Earlier acceptance used Codex 0.173.0. Python 3.11 or newer is required. The optional patch also requires Node.js. The daemon must be able to run python3, codex and paseo and access the existing Codex login. For a custom PASEO_HOME, select the same daemon with --home or --host.
+Use Paseo 0.18.2 or later and Python 3.11 or later on the daemon host. Make `paseo`, `python3` and the chosen provider CLIs available to the daemon. Enable and sign in to each selected provider before choosing a model. Codex is optional for teams using only other providers. The optional macOS patch also needs Node.js. For a custom PASEO_HOME, target the same daemon with `--home` or `--host`.
+
+For the exact [v1.10.0 release](https://github.com/Yaoluolong/Robots/releases/tag/v1.10.0), check the archive against SHA256SUMS, unpack it into a permanent directory and run these commands there.
 
 ```sh
 paseo plugin install "$PWD"
 paseo plugin ls codex-role-allowlist --json
 ```
 
-Trust Robots in the connected client, then open it from the sidebar to initialize the runtime. A fresh install starts with an empty role list. Create a role, save it with empty grants, then grant the sources its job needs. Robots reads local source definitions and stores the launcher and policy under role-allowlist in the daemon home. It updates profile and provider bindings in the host’s config.json. Keep the source directory, daemon home and Codex session storage in place across upgrades. Back up existing configuration before switching plugin sources. The checkout also includes the optional [robots-manager Skill](skills/robots-manager/SKILL.md).
+Trust Robots in the connected client, then open it from the sidebar to initialize the runtime. New installs start with no roles. Codex roles start with empty grants and update the host’s profile and provider bindings. Other roles live in `role-allowlist/native-roles.json` under the daemon home. Back up the host configuration and `role-allowlist/` before updating. Keep the install path, daemon home and session storage. If updating files in place, reload with `paseo plugin reload codex-role-allowlist`. The checkout includes the optional [robots-manager Skill](skills/robots-manager/SKILL.md).
 
 ### Codex upgrades
 

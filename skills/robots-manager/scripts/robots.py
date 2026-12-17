@@ -38,6 +38,7 @@ def main():
             sub.add_argument("--model", required=action == "create")
             sub.add_argument("--prompt-file", type=Path)
             if action == "create":
+                sub.add_argument("--engine", choices=("codex", "claude", "copilot", "opencode", "pi"), default="codex")
                 sub.add_argument("--grants-file", type=Path, help='array of {"id":"source ID","tools":null or ["tool"]}')
         else:
             sub.add_argument("--confirm", required=True, help="repeat the exact profile ID")
@@ -77,7 +78,12 @@ def main():
                 if args.confirm != args.profile:
                     raise ValueError("确认 ID 必须与删除的角色一致")
             else:
+                if args.action == "create" and args.engine != "codex" and args.grants_file:
+                    raise ValueError("原生角色使用提供方权限，不能设置 Codex 白名单")
                 fields = {k:(role or {}).get(k, "") for k in ("name", "category", "systemPrompt", "model")}
+                fields["engine"] = role.get("engine", "codex") if role else args.engine
+                if fields["engine"] != "codex" and not (base / "bundle/tools/native_roles.py").is_file():
+                    raise ValueError("请先将主机 Robots 升级到 1.9.0 或更高版本")
                 for key in ("name", "category", "model"):
                     if getattr(args, key) is not None:
                         fields[key] = getattr(args, key)

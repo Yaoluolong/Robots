@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import uuid
@@ -17,6 +18,7 @@ from configure import encode, replace
 from profile_store import commit, finish
 from discovery import global_candidates
 from health import role_issue
+from native_roles import fields_for, native_issue, read_native
 from skill_snapshots import freeze_ref
 
 
@@ -82,6 +84,7 @@ class Editor:
         self.home = home
         self.directory = home / "role-allowlist"
         self.policy_path = self.directory / "policy.json"
+        self.native_path = self.directory / "native-roles.json"
         self.catalog_path = self.directory / "sources.json"
 
     def read(self):
@@ -129,7 +132,14 @@ class Editor:
                              **({"thinkingOptionId": p["thinkingOptionId"]} if p.get("thinkingOptionId") else {}),
                              "state": "managed" if wired else "unbound" if bound else "unmanaged", "grants": grants,
                              "issue": role_issue(self.home, provider, config=config, policy=self.policy) if wired else None})
-        self.revision = digest(self.config_raw + b"\0" + self.raw + b"\0" + source_data + b"\0" + encode(profiles) + encode(sorted(self.options)))
+        self.native_raw, self.native = read_native(self.native_path, config)
+        # Snapshot the exact native file once, independent of presentation order
+        # and transient provider availability reported by the daemon.
+        self.revision = digest(b"\0".join((self.config_raw, self.raw, source_data, self.native_raw or b"",
+                                          encode(profiles), encode(sorted(self.options)))))
+        for ident, role in self.native.items():
+            profiles.append(dict(role, id=ident, provider=role["engine"], state="native", grants=[],
+                                 issue=native_issue(role["engine"], config)))
         self.profiles = profiles
         options = []
         snapshot_root = self.directory / "vendor/plugin-skills"
@@ -215,12 +225,32 @@ class Editor:
 
     def profile_change(self, request):
         action = request["action"]
+        ident = request.get("profile")
+        fields = request.get("fields", {})
+        current = self.native.get(ident)
+        if current or (action == "create" and fields.get("engine", "codex") != "codex"):
+            require(not request.get("grants"), "原生角色使用提供方权限，不能设置 Codex 白名单")
+            if action == "delete":
+                del self.native[ident]
+            else:
+                if action == "create":
+                    ident = "robot-native-" + uuid.uuid4().hex
+                    require(all(p["id"] != ident for p in self.profiles), "角色标识冲突，请重试")
+                self.native[ident] = fields_for(fields, current)
+            replace(self.native_path, encode(self.native), self.native_raw)
+            return
+        require(fields.get("engine", "codex") == "codex", "更换提供方请新建角色")
         profiles = self.config["daemon"]["agentProfiles"]
         providers = self.config["agents"]["providers"]
         backup = self.directory / "previous-commands.json"
         old_backup = backup.read_bytes() if backup.exists() else None
         commands = load_json(old_backup) if old_backup else {}
         if action == "create":
+            if not self.policy.get("codex") or (not self.policy["roles"] and not os.access(self.policy["codex"], os.X_OK)):
+                require(not self.policy["roles"], "请先修复 Codex 启动配置")
+                codex = shutil.which("codex")
+                require(codex and os.path.isabs(codex), "创建 Codex 角色需要先安装 Codex CLI")
+                self.policy["codex"] = codex
             suffix = uuid.uuid4().hex
             ident, provider = "robot-" + suffix, "robot-codex-" + suffix
             require(provider not in providers and all(p["id"] != ident for p in profiles), "角色标识冲突，请重试")
