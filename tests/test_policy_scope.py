@@ -43,6 +43,15 @@ class PolicyScopeTests(unittest.TestCase):
         self.save(compact=True)
         self.policy.verify()
 
+    def test_archiving_keeps_grants_and_rejects_invalid_markers(self):
+        self.document['roles']['lead']['archived'] = True
+        self.save()
+        self.policy.verify()
+        self.document['roles']['lead']['archived'] = 'false'
+        self.save()
+        with self.assertRaisesRegex(Denied, 'invalid role configuration'):
+            Policy(self.file, 'lead')
+
     def test_own_revocation_is_still_rejected(self):
         self.document['roles']['lead']['skills'] = []
         self.save()

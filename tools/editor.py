@@ -120,6 +120,8 @@ class Editor:
             provider = p["provider"]
             role = roles.get(provider)
             bound = role is not None and role["profile"] == p["id"]
+            if bound and role.get("archived") is True:
+                continue  # Retain the launcher for history, omit it from active Robots.
             command = config["agents"]["providers"].get(provider, {}).get("command", [])
             wired = (bound and len(command) == 4 and command[2:] == [str(self.policy_path), provider]
                      and command[1].endswith("/launcher/main.py")
@@ -240,6 +242,7 @@ class Editor:
             replace(self.native_path, encode(self.native), self.native_raw)
             return
         require(fields.get("engine", "codex") == "codex", "更换提供方请新建角色")
+        require("guardrail" not in fields and "notes" not in fields, "仅原生角色支持这些字段")
         profiles = self.config["daemon"]["agentProfiles"]
         providers = self.config["agents"]["providers"]
         backup = self.directory / "previous-commands.json"
@@ -275,6 +278,9 @@ class Editor:
             require(0 < len(name) <= 120 and 0 < len(category) <= 80 and
                     re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,199}", model) and
                     isinstance(fields["systemPrompt"], str) and len(fields["systemPrompt"]) <= 65536, "名称、分类、模型或提示词无效")
+            # The host's provider label may be customized independently of the role.
+            if native.get("name") != name:
+                providers[provider]["label"] = name
             native.update(name=name, model=model, systemPrompt=fields["systemPrompt"])
             if "thinkingOptionId" in fields:
                 thinking = fields["thinkingOptionId"]
@@ -284,7 +290,6 @@ class Editor:
                     require(isinstance(thinking, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}", thinking),
                             "思考强度 ID 无效")
                     native["thinkingOptionId"] = thinking
-            providers[provider]["label"] = name
             role = self.selections(request, self.policy["roles"][provider], provider)
             self.policy["roles"][provider] = {**role, "category": category}
             with tempfile.NamedTemporaryFile(dir=self.directory) as staged:

@@ -120,3 +120,21 @@ test('multiple matching legacy members are reported instead of guessing', async(
   await assert.rejects(createTaskDispatcher()(f.input),/multiple|多个/);
   assert.equal(f.creations.length,0);assert.equal(f.deliveries.length,0);
 });
+
+test("historical report requires the original dispatch ID, role, provider and agent",()=>{
+  const {hasDispatchReceipt}=mod.exports;
+  const key="robots.task."+require("node:crypto").createHash("sha256").update("leader\0task").digest("hex");
+  const id="robots-dispatch-id";
+  const agent={id:"member",provider:"design",metadata:{"robots.member":"design","robots.taskKey":"task"}};
+  const metadata={[key]:{version:1,leadId:"leader",key:"task",profile:"design",agentId:"member",state:"ready",turns:{},
+    updatedAt:"now",create:{title:"test",config:{provider:"design/model"}},attempts:{
+      [id]:{turnId:"turn",messageId:id,taskHash:"test",state:"accepted",stage:"send",updatedAt:"now"}}}};
+  assert(hasDispatchReceipt(metadata,"leader",agent,id));
+  assert(!hasDispatchReceipt(metadata,"leader",agent,"other"));
+  assert(!hasDispatchReceipt(metadata,"other",agent,id));
+  for(const changed of [{id:"other"},{provider:"other"},{metadata:{...agent.metadata,"robots.member":"other"}}]) {
+    assert(!hasDispatchReceipt(metadata,"leader",{...agent,...changed},id));
+  }
+  metadata[key].attempts[id].state="uncertain";
+  assert(!hasDispatchReceipt(metadata,"leader",agent,id));
+});

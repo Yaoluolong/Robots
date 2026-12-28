@@ -9,7 +9,45 @@ const compiled = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
 }).outputText;
 const mod = new Module(filename, module);
 mod._compile(compiled, filename);
-const { syncTeamSelection } = mod.exports;
+const { syncTeamSelection, teamChoices } = mod.exports;
+
+const lead = {id:'producer',category:'studio',provider:'codex-producer'};
+const peer = {...lead,id:'editor',provider:'codex-editor'};
+const writer = {id:'writer',category:'studio',name:'Writer',engine:'antigravity',
+  provider:'antigravity',model:'gemini-4-neon'};
+const pair = {lead:lead.id,member:writer.id,provider:writer.provider,model:writer.model};
+
+test('a default snapshots the healthy local roster and only the pinned guest', () => {
+  const roles = [lead, peer, writer, {...writer,id:'other'}, {...peer,id:'disabled',issue:'offline'},
+    {...peer,id:'elsewhere',category:'other'}];
+  assert.deepEqual(teamChoices(roles,lead.id,[pair]).initial, {lead:lead.id,members:[peer.id,writer.id]});
+  assert.deepEqual(teamChoices(roles,peer.id,[pair]).initial, {lead:peer.id});
+  assert.deepEqual(teamChoices(roles,lead.id,[]).initial, {lead:lead.id});
+});
+
+test('a saved guest cannot silently follow a replacement, new model or changed category', () => {
+  for (const changes of [{id:'replacement'},{category:'other'},{provider:'other'},{model:'other'},
+    {issue:'unavailable'},{engine:undefined}]) {
+    const {initial} = teamChoices([lead,peer,{...writer,...changes}],lead.id,[pair]);
+    assert.deepEqual(initial,{lead:lead.id});
+  }
+  assert.deepEqual(teamChoices([lead,peer], lead.id, [pair]).initial, {lead:lead.id});
+});
+
+test('two roles with the same model are selected and validated independently', () => {
+  const reviewer = {...writer,id:'reviewer',name:'Independent reviewer'};
+  const reviewPair = {...pair,member:reviewer.id};
+  const bindings = [pair,reviewPair,{...pair,lead:peer.id}];
+  const roles = [lead,peer,writer,reviewer,{...writer,id:'unrelated'}];
+  const choices = teamChoices(roles,lead.id,bindings);
+  assert.deepEqual(choices.initial, {lead:lead.id,members:[peer.id,writer.id,reviewer.id]});
+  assert.deepEqual(choices.unavailable, []);
+  for (const change of [{id:'replacement'},{issue:'offline'},{model:'changed'},{category:'other'}]) {
+    const result = teamChoices([lead,peer,writer,{...reviewer,...change}],lead.id,bindings);
+    assert.deepEqual(result.initial,{lead:lead.id,members:[peer.id,writer.id]});
+    assert.deepEqual(result.unavailable,[reviewPair]);
+  }
+});
 
 function fixture({available = true, fail} = {}) {
   let state = {provider:'codex', model:'old', thinking:'medium', mode:'chat'};

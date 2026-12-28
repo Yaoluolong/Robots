@@ -37,8 +37,9 @@ def main():
             sub.add_argument("--category", required=action == "create")
             sub.add_argument("--model", required=action == "create")
             sub.add_argument("--prompt-file", type=Path)
+            sub.add_argument("--thinking", help="Paseo thinking option ID, or default to reset")
             if action == "create":
-                sub.add_argument("--engine", choices=("codex", "claude", "copilot", "opencode", "pi"), default="codex")
+                sub.add_argument("--engine", choices=("codex", "claude", "copilot", "opencode", "pi", "antigravity"), default="codex")
                 sub.add_argument("--grants-file", type=Path, help='array of {"id":"source ID","tools":null or ["tool"]}')
         else:
             sub.add_argument("--confirm", required=True, help="repeat the exact profile ID")
@@ -87,6 +88,8 @@ def main():
                 for key in ("name", "category", "model"):
                     if getattr(args, key) is not None:
                         fields[key] = getattr(args, key)
+                if args.thinking is not None:
+                    fields["thinkingOptionId"] = None if args.thinking == "default" else args.thinking
                 if args.prompt_file is not None:
                     fields["systemPrompt"] = args.prompt_file.read_text()
                 grants = (role or {}).get("grants", [])

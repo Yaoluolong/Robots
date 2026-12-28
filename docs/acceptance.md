@@ -1,5 +1,25 @@
 # Acceptance record
 
+## Robots 1.11.0 · 2026-12-28
+
+The release candidate was tested on macOS with Paseo 0.22.4, agy 1.6.4, Claude Code 2.1.197 and Codex CLI 0.180.0. Each daemon test used a separate temporary home, workspace and port. The screenshots remain the published examples from earlier versions.
+
+### Reproducible checks
+
+Run the commands under [Develop and verify](../README.md#develop-and-verify) from the source checkout. TypeScript passed. The shared client audit found zero direct DOM uses outside the existing web adapter. All 132 Python and 82 Node tests passed. Tests cover malformed policy and request inputs, concurrent one-use consumption, scope and duration narrowing, trusted-source digests, task completion, session close, archive, explicit revocation, bilingual diagnostics and the model picker.
+
+The original v1.10.0 archive matched its published checksum and the corresponding Git tag. The installer upgraded all 39 runtime files to the 50-file bundle with the original policy, source list, role definitions, host settings and rollback commands preserved. A deliberately modified program stopped the upgrade before the first replacement. A repeat install left the updated files unchanged.
+
+### Integration checks
+
+- **Antigravity.** A live ACP session loaded an isolated `config/hooks.json` via `--gemini-dir`. Probes observed `PreToolUse` for `write_file`, `edit_file`, `run_command`, `search_web`, `invoke_subagent` and `call_mcp_tool`. Returning a process error could fall back to provider behavior. Robots emits a structured denial with a successful hook exit and blocks incompatible launches. The guarded workflow exercised refusal, a lead decision, single-use access, denial, explicit revocation, task expiry and protected paths. An ordinary session stayed outside the wrapper.
+- **Claude Code.** The installed CLI ran against a local model fixture with isolated `--settings`. Checks covered denied writes, shell and search actions, batched requests, single use, denial, revocation and an ordinary control session.
+- **Codex.** The native app-server and a temporary Paseo team used local model and MCP fixtures. Checks covered pinned skill discovery, additional tools on existing and new servers, altered sources, a narrowed approval, one-use consumption and revocation.
+- **GitHub Copilot, OpenCode and Pi.** Simulated `agent.permission.before` events used the real grant store. Providers may execute actions without submitting a permission request. These tests establish the behavior of the gateway only.
+- **Team and interface.** Isolated daemon tests covered parallel dispatch, excluded members, report receipts, duplicate suppression, queued reports and reload. React component tests exercised English and Simplified Chinese controls, decision history, navigation to the lead and revocation.
+
+The provider tests require a configured host and isolated fixtures. They are separate from the published unit tests. Guardrails govern future admissions in supported paths. They cannot reverse earlier actions, govern unrelated applications under the same account or replace provider sandboxing.
+
 ## Robots 1.10.0 · 2026-12-17
 
 The release archive was unpacked and installed on an isolated macOS Paseo 0.21.5 daemon. The plugin reported running. The editor RPC created and updated roles for Claude Code, GitHub Copilot, OpenCode and Pi. The isolated Python team preflight loaded all four roles. Workspace creation rejected an unavailable Claude lead. English and Simplified Chinese screenshots show a new role in the Paseo web client with sample data.

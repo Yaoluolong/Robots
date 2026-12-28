@@ -40,6 +40,17 @@ class RoleEditorTest(unittest.TestCase):
                                   str(self.editor.home)], input=json.dumps(request), text=True, capture_output=True, check=True)
         return json.loads(process.stdout)
 
+    def test_archived_profile_remains_bound_but_cannot_be_edited(self):
+        before = self.editor.read()
+        policy = json.loads(self.editor.policy_path.read_bytes())
+        policy["roles"]["a"]["archived"] = True
+        self.editor.policy_path.write_text(json.dumps(policy))
+        state = self.editor.read()
+        self.assertNotEqual(state["revision"], before["revision"])
+        self.assertEqual([p["id"] for p in state["profiles"]], ["B", "C"])
+        self.assertIn("error", self.call({"action": "delete", "revision": state["revision"], "profile": "A"}))
+        self.assertEqual(Policy(self.editor.policy_path, "a").role, {**self.original, "archived": True})
+
     def test_revocation_keeps_choices_and_conflicts_do_not_overwrite(self):
         initial = self.editor.read()
         saved = self.call({"action": "save", "revision": initial["revision"], "profile": "A", "grants": []})["state"]
@@ -70,7 +81,27 @@ class RoleEditorTest(unittest.TestCase):
         config = json.loads((self.editor.home / "config.json").read_bytes())
         created = next(p for p in config["daemon"]["agentProfiles"] if p["name"] == "Example")
         self.assertEqual(created["modeId"], "auto-review")
+        self.assertEqual(config["agents"]["providers"][created["provider"]]["label"], "Example")
         self.assertEqual(Policy(self.editor.policy_path, created["provider"]).role["skills"], [])
+
+    def test_prompt_edit_preserves_a_custom_provider_label(self):
+        config = self.editor.home / "config.json"
+        data = json.loads(config.read_bytes())
+        data["agents"]["providers"]["b"]["label"] = "Studio · Producer"
+        data["daemon"]["agentProfiles"][1]["model"] = "gpt-6.1-terra"
+        config.write_text(json.dumps(data))
+        role = self.editor.read()["profiles"][1]
+        fields = dict(name=role["name"], category=role["category"], model=role["model"],
+                      systemPrompt="Delegate copywriting only to an explicitly selected writer.")
+        with patch("profile_store.subprocess.run") as reload:
+            reload.return_value.returncode = 0
+            self.editor.profile_change(dict(action="update", profile="B", fields=fields, grants=[]))
+            self.assertEqual(json.loads(config.read_bytes())["agents"]["providers"]["b"]["label"],
+                             "Studio · Producer")
+            self.editor.read()
+            fields["name"] = "Producer"
+            self.editor.profile_change(dict(action="update", profile="B", fields=fields, grants=[]))
+            self.assertEqual(json.loads(config.read_bytes())["agents"]["providers"]["b"]["label"], "Producer")
 
     def test_workspace_picker_receives_saved_thinking_or_no_override(self):
         path = self.editor.home / "config.json"

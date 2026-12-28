@@ -3,13 +3,13 @@ import { diagnostic } from "../shared/diagnostics";
 import { useEffect, useRef, useState } from "react";
 import { TeamRowLayout } from "./web";
 import { useQuery } from "@tanstack/react-query";
-import { useNewWorkspace, usePaseo, useRpc, type PluginNewWorkspaceItemProps } from "@getpaseo/plugin/client";
+import { useNewWorkspace, usePaseo, useRpc, useSettings, type PluginNewWorkspaceItemProps } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSwitch, ScrollView } from "@getpaseo/plugin/client/ui";
 import { teamSchema, type Team } from "../shared/team";
-import { editorRpc, engineNames } from "../shared/editor";
+import { editorRpc, engineNames, teamDefaults } from "../shared/editor";
 import { useTeamComposer } from "./TeamComposer";
 import { RolePicker } from "./RolePicker";
-import { syncTeamSelection, type ComposerSelection } from "./team-selection";
+import { syncTeamSelection, teamChoices, type ComposerSelection } from "./team-selection";
 
 export function NewTeam({theme}: PluginNewWorkspaceItemProps) {
   const {t,locale} = useRobotText();
@@ -17,6 +17,8 @@ export function NewTeam({theme}: PluginNewWorkspaceItemProps) {
   const workspace = useNewWorkspace();
   const paseo = usePaseo();
   const read = useRpc(editorRpc);
+  const defaults = useSettings(teamDefaults);
+  const pairs = defaults.status==="ready" ? defaults.values.pairs : [];
   const [error, setError] = useState("");
   const [syncing, setSyncing] = useState(false);
   const [attempt, retry] = useState(0);
@@ -40,9 +42,10 @@ export function NewTeam({theme}: PluginNewWorkspaceItemProps) {
     finally { setSaving(false); }
   }
   const robots = (query.data?.profiles ?? []).filter(p => p.state === "managed" || p.state === "native");
-  const role = robots.find(p => p.id === lead);
-  const candidates = robots.filter(p=>p.category===role?.category && p.id!==lead);
-  const available = candidates.filter(p=>!p.issue && p.engine===role?.engine).map(p=>p.id);
+  const {role,candidates,sameProvider,otherProviders,available,defaultGuests,unavailable} = teamChoices(robots,lead,pairs);
+  const included = defaultGuests.filter(p=>members?.includes(p.id)).map(p=>p.name);
+  const skipped = unavailable.filter(pair=>!members?.includes(pair.member));
+  const guest = !members && otherProviders.length===1 ? otherProviders[0] : undefined;
   const missing = members?.filter(id=>!candidates.some(p=>p.id===id)) ?? [];
   const readComposer = useTeamComposer(workspace.host.id);
   const original = useRef<{host: string; selection: ComposerSelection} | null>(null);
@@ -91,21 +94,31 @@ export function NewTeam({theme}: PluginNewWorkspaceItemProps) {
   return <SettingsSection title={t("team")} testID="robots-team-field">
     <TeamRowLayout />
     <SettingsCard>
-    <RolePicker key={host} roles={robots} value={lead} disabled={query.isLoading || saving} colors={theme.colors}
+    <RolePicker key={host} roles={robots} value={lead} disabled={query.isLoading || defaults.status==="loading" || saving} colors={theme.colors}
       onSelect={id => {
         if (id === lead) {retry(value => value + 1); return;}
         setError("");
-        void select(id ? {lead:id} : null);
+        void select(id ? teamChoices(robots,id,pairs).initial : null);
       }} />
+    {(defaults.status==="error" || defaults.status==="invalid") &&
+      <SettingsAction label={t("defaultLoadFailed")} error={defaults.error ? diagnostic(defaults.error,locale) : undefined} hint={t("chooseManually")}
+        actionLabel={t("retry")} onPress={()=>void defaults.reload()} />}
     {role && <>
       <SettingsSwitch label={t("specify")} testID="robots-fixed-roster" disabled={saving} value={!!members}
         hint={members ? (members.length ? t("fixedHint",{count:members.length}) : t("solo")) :
           t("autoHint",{category:role.category,count:available.length})}
         onValueChange={fixed=>void select(fixed ? {lead,members:available} : {lead})} />
-      {candidates.some(p=>p.engine!==role.engine) && <SettingsRow label={t("mixed")}
-        hint={t("mixedHint")} />}
+      {!!skipped.length && <SettingsRow label={t("defaultSkipped")}
+        hint={t("defaultSkippedHint",{names:skipped.map(pair=>robots.find(p=>p.id===pair.member)?.name ?? t("removedRole")).join(language==="en"?", ":"、")})} />}
+      {guest ? <SettingsAction label={t("mixed")} testID="robots-add-guest"
+        hint={t("guestHint",{role:[guest.name,engineNames[guest.engine ?? "codex"],guest.model].join(" · ")})}
+        actionLabel={t("addGuest")} error={guest.issue ? diagnostic(guest.issue,locale) : undefined} disabled={saving || !!guest.issue || !!issue}
+        onPress={()=>void select({lead,members:[...available,guest.id]})} />
+        : !!otherProviders.length && <SettingsRow label={t("mixed")}
+          hint={[included.length ? t("defaultSelected",{names:included.join(language==="en"?", ":"」「")}) :
+            members ? "" : t("selectOthers"),t("exchangeHint")].filter(Boolean).join(language==="en"?" ":"")} />}
       {members && <ScrollView style={{maxHeight:230}} keyboardShouldPersistTaps="handled">
-        {candidates.map(p=><SettingsSwitch key={p.id} testID={"robots-member-"+p.id}
+        {[...otherProviders,...sameProvider].map(p=><SettingsSwitch key={p.id} testID={"robots-member-"+p.id}
           label={p.name} hint={[engineNames[p.engine ?? "codex"],p.model,p.thinkingOptionId].filter(Boolean).join(" · ")} error={p.issue ? diagnostic(p.issue,locale) : undefined}
           disabled={saving || (!!p.issue && !members.includes(p.id))} value={members.includes(p.id)}
           onValueChange={checked=>void select({lead,members:checked ? [...members,p.id] : members.filter(id=>id!==p.id)})} />)}

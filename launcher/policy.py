@@ -217,7 +217,8 @@ class Policy:
         self.codex = policy["codex"]
         require(Path(self.codex).is_absolute() and os.access(self.codex, os.X_OK), "invalid Codex executable")
         role = policy["roles"][provider]
-        require({"profile", "skills", "mcp"} <= set(role) <= {"profile", "skills", "mcp", "playwrightModule", "category"} and isinstance(role["profile"], str)
+        require({"profile", "skills", "mcp"} <= set(role) <= {"profile", "skills", "mcp", "playwrightModule", "category", "archived"}
+                and isinstance(role.get("archived", False), bool) and isinstance(role["profile"], str)
                 and isinstance(role["skills"], list) and isinstance(role["mcp"], dict), "invalid role configuration")
         require(sum(r["profile"] == role["profile"] for r in policy["roles"].values()) == 1, "duplicate profile binding")
         if "playwrightModule" in role:
@@ -233,9 +234,10 @@ class Policy:
         self.role = role
 
     def capabilities(self):
-        # Category is presentation/team-routing metadata; the team hooks re-read it.
+        # Archiving and recategorizing only change team routing. Existing sessions
+        # still use their original provider and must pass the same grant checks.
         # Native grants belong to this provider, not the entire multi-role file.
-        role = {key: value for key, value in self.role.items() if key not in {"category", "skills", "mcp"}}
+        role = {key: value for key, value in self.role.items() if key not in {"category", "archived", "skills", "mcp"}}
         role["skills"] = {str(path): ref for path, ref in self.skills.items()}
         role["mcp"] = {
             name: {key: sorted(value) if key in {"tools", "limit"} else value for key, value in ref.items()}
@@ -266,6 +268,35 @@ class Policy:
             checked_skill(ref, snapshots)
         for name, ref in self.role["mcp"].items():
             checked_file({k: v for k, v in ref.items() if k not in {"tools", "limit"}}, "source", name)
+
+
+    def runtime_view(self, *, skills=None, server=None):
+        """Overlay verified pins without ever broadening the long-lived MCP process."""
+        return ScopedPolicy(self, skills or {}, server)
+
+
+class ScopedPolicy:
+    def __init__(self, base, skills, server):
+        self.base, self.codex, self.file = base, base.codex, base.file
+        self.provider = base.provider
+        self.extras = skills
+        if server is None:
+            self.role, self.servers = base.role, base.servers
+            self.skills = {**base.skills, **skills}
+        else:
+            name, ref = server
+            require(not skills and len(ref.get("tools", [])) == 1, "expected a single delegated MCP tool")
+            self.role = {"mcp": {name: ref}}
+            self.servers = {name: server_definition(name, ref)}
+            self.skills = {}
+
+    def verify(self):
+        self.base.verify()
+        for path, ref in self.extras.items():
+            require(checked_skill(ref)[0] == path, "delegated skill changed")
+        if self.servers is not self.base.servers:
+            for name, ref in self.role["mcp"].items():
+                require(server_definition(name, ref) == self.servers[name], "delegated MCP changed")
 
 
 def toml(value):

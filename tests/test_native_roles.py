@@ -34,10 +34,10 @@ class NativeRoleTests(unittest.TestCase):
         self.editor.profile_change(dict(action="create", fields={**self.fields, **fields}, grants=[]))
         return self.editor.read()["profiles"][-1]
 
-    def test_four_providers_without_codex_and_no_shared_host_edits(self):
+    def test_native_providers_without_codex_and_no_shared_host_edits(self):
         originals = {p:p.read_bytes() for p in (self.config, self.editor.policy_path, self.editor.catalog_path)}
-        roles = [self.create(engine=engine) for engine in ("pi", "claude", "opencode", "copilot", "pi")]
-        self.assertEqual(len({r["id"] for r in roles}), 5)
+        roles = [self.create(engine=engine) for engine in ("pi", "claude", "opencode", "copilot", "antigravity", "pi")]
+        self.assertEqual(len({r["id"] for r in roles}), len(roles))
         for role in roles:
             self.assertEqual(role["state"], "native")
             self.assertEqual(role["provider"], role["engine"])
@@ -45,7 +45,7 @@ class NativeRoleTests(unittest.TestCase):
         revision = self.editor.revision
         self.assertEqual(Editor(self.home).read()["revision"], revision)
         report = audit(self.home, roles_only=True)
-        self.assertEqual(len(report["roles"]), 5)
+        self.assertEqual(len(report["roles"]), len(roles))
         self.assertNotIn("Internal instructions", json.dumps(report))
         self.editor.profile_change(dict(action="delete", profile=roles[0]["id"]))
         remaining = self.editor.read()["profiles"]
@@ -55,6 +55,26 @@ class NativeRoleTests(unittest.TestCase):
         for path, original in originals.items():
             self.assertEqual(path.read_bytes(), original)
         self.assertFalse((self.editor.directory / "previous-commands.json").exists())
+
+    def test_antigravity_manager_preserves_provider_and_resets_thinking(self):
+        script = Path(__file__).resolve().parents[1] / "skills/robots-manager/scripts/robots.py"
+
+        def manage(*args):
+            return json.loads(subprocess.check_output([sys.executable, script, "--home", self.home, *args]))
+
+        revision = manage("list")["revision"]
+        state = manage("create", "--revision", revision, "--engine", "antigravity", "--category", "Game",
+                       "--name", "Lead", "--model", "gemini-4-neon", "--thinking", "xhigh")
+        role = state["profiles"][-1]
+        self.assertEqual(role["provider"], "antigravity")
+        self.assertEqual(role["thinkingOptionId"], "xhigh")
+        for args, expected in ((("--thinking", "default"), None), (("--thinking", "high"), "high"),
+                               (("--model", "gemini-pro-orchestrator"), None)):
+            state = manage("update", role["id"], "--revision", state["revision"], *args)
+            updated = state["profiles"][-1]
+            self.assertEqual(updated["provider"], "antigravity")
+            self.assertEqual(updated.get("thinkingOptionId"), expected)
+        self.assertEqual(updated["model"], "gemini-pro-orchestrator")
 
     def test_installed_team_preflight_runs_in_isolated_python(self):
         role = self.create(model="vendor/alpha")

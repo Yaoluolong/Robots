@@ -30,7 +30,8 @@ test("reopen reuses an identical wrap and rejects a substituted launch binding",
   const mod = new Module(filename, module);
   const originalRequire = mod.require.bind(mod);
   mod.require = id => {
-    if (id === "./server/team") return {registerTeam:()=>({instructions:async()=>"team prompt"})};
+    if (id === "./shared/team") return {nativeEngines:["claude","antigravity","pi","copilot","opencode"]};
+    if (id === "./server/team") return {registerTeam:()=>({caps:{open:async()=>undefined},instructions:async()=>"team prompt"})};
     if (id === "./server/install") return {runtimeInstaller:()=>async()=>{}};
     if (id.startsWith("./")) return {};
     return originalRequire(id);
@@ -39,7 +40,7 @@ test("reopen reuses an identical wrap and rejects a substituted launch binding",
     compilerOptions:{module:ts.ModuleKind.CommonJS, target:ts.ScriptTarget.ES2022},
   }).outputText, filename);
   let open;
-  mod.exports.default({handle(){}, addHook(name, fn){open = fn; return ()=>{};}});
+  mod.exports.default({handle(){}, registerSettings(){}, addHook(name, fn){open = fn; return ()=>{};}});
   const request = {provider:"robot", cwd:home, metadata:{"robots.lead":"id"}};
   const initial = await open({request}, {});
   assert.deepEqual(initial.wrap, [...command, "--bound-command", home]);

@@ -1,19 +1,89 @@
-import { useRobotText } from "./messages";
+import { enforcementLabels, useRobotText } from "./messages";
 import { diagnostic } from "../shared/diagnostics";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type PluginSurfaceProps, usePaseo, useRpc } from "@getpaseo/plugin/client";
+import { type PluginSurfaceProps, usePaseo, useRpc, useSettings } from "@getpaseo/plugin/client";
 import {
   SettingsAction, TextInput, SettingsCard, SettingsInput, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch,
 } from "@getpaseo/plugin/client/ui";
 import { GrantSection } from "./GrantSection";
 import { RoleList } from "./RoleList";
-import { editorRpc, engines, engineNames, type Engine, type EditorAction, type Fields, type Grant } from "../shared/editor";
+import { editorRpc, engines, engineNames, teamDefaults, type Engine, type EditorAction, type EditorState, type Fields, type Grant } from "../shared/editor";
+import { emptyGuardrail, guardrailSchema, enforcementFor, type NativeGuardrail } from "../shared/capabilities";
+import { teamChoices } from "./team-selection";
 
 type Draft = { revision: string; grants: Grant[] };
 
 export function Permissions({ host, theme }: PluginSurfaceProps) {
   return <RoleEditor key={host.id} hostId={host.id} colors={theme.colors} />;
+}
+
+function DefaultMembers({lead, profiles, disabled}: {
+  lead:string; profiles:EditorState["profiles"]; disabled:boolean;
+}) {
+  const {t,locale} = useRobotText();
+  const defaults = useSettings(teamDefaults);
+  if (defaults.status==="loading") return null;
+  if (defaults.status!=="ready") return <SettingsSection title={t("defaultWorkspace")}><SettingsCard>
+    <SettingsAction label={t("defaultsMissing")} error={defaults.error ? diagnostic(defaults.error,locale) : undefined} actionLabel={t("retry")} onPress={()=>void defaults.reload()} />
+  </SettingsCard></SettingsSection>;
+  const roles = profiles.filter(p=>p.state==="managed" || p.state==="native");
+  const {otherProviders,defaultGuests,unavailable} = teamChoices(roles,lead,defaults.values.pairs);
+  if (!unavailable.length && !otherProviders.length) return null;
+  const saveMember = (id:string, checked:boolean) => {
+    const pairs = defaults.values.pairs.filter(p=>p.lead!==lead || p.member!==id);
+    if (checked) {
+      const member = otherProviders.find(p=>p.id===id && !p.issue);
+      if (!member) return;
+      pairs.push({lead,member:id,provider:member.provider,model:member.model});
+    }
+    void defaults.save({pairs},defaults.revision);
+  };
+  return <SettingsSection title={t("defaultLead")}><SettingsCard>
+    <SettingsRow label={t("defaultMembers")}
+      hint={t("defaultHint")} />
+    {unavailable.map(pair=><SettingsAction key={"stale-"+pair.member}
+      label={roles.find(p=>p.id===pair.member)?.name ?? t("removedRole")}
+      hint={t("defaultStale",{role:pair.provider+" · "+pair.model})}
+      disabled={disabled || defaults.saving} actionLabel={t("clearDefault")} onPress={()=>saveMember(pair.member,false)} />)}
+    {otherProviders.map(p=><SettingsSwitch key={p.id} testID={"robots-default-member-"+p.id}
+      label={p.name} hint={[engineNames[p.engine ?? "codex"],p.model,p.thinkingOptionId].filter(Boolean).join(" · ")}
+      disabled={disabled || defaults.saving || !!p.issue} error={p.issue ? diagnostic(p.issue,locale) : undefined}
+      value={defaultGuests.some(member=>member.id===p.id)} onValueChange={checked=>saveMember(p.id,checked)} />)}
+    {!!defaults.saveError && <SettingsAction label={t("defaultFailed")} error={diagnostic(defaults.saveError,locale)}
+      actionLabel={t("reload")} onPress={()=>void defaults.reload()} />}
+  </SettingsCard></SettingsSection>;
+}
+
+function GuardrailEditor({engine, value, busy, colors, change}:{
+  engine:Engine; value:NativeGuardrail; busy:boolean; colors:PluginSurfaceProps["theme"]["colors"];
+  change:(value:NativeGuardrail)=>void;
+}) {
+  const {t} = useRobotText();
+  const on = value.mode==="enforced";
+  const level=enforcementFor(engine);
+  const hard=level==="hard-hook";
+  const entries = [
+    ["writePaths",t("guardWrite"),t("guardWriteHint")],
+    ["shellCommands",t("guardShell"),t("guardShellHint")],
+    ["allowMcpTools",t("guardMcp"),t("guardMcpHint")],
+  ] as const;
+  return <SettingsSection title={engineNames[engine]+" "+t(hard ? "guardHard" : "guardGate")}><SettingsCard>
+    <SettingsRow label={t(enforcementLabels[level])} hint={level+" · "+t(hard ? "guardHardHint" : "guardGateHint")} />
+    <SettingsSwitch label={t(hard ? "guardHardSwitch" : "guardGateSwitch")} value={on} disabled={busy} testID="robots-guardrail"
+      hint={on ? t("guardEnabled") : t("guardDisabled",{provider:engineNames[engine]})}
+      onValueChange={checked=>change({...value,mode:checked?"enforced":"off"})} />
+    {on && entries.map(([key,label,hint])=><SettingsRow key={key} label={label} hint={hint}>
+      <TextInput accessibilityLabel={label} testID={"robots-guard-"+key} editable={!busy} multiline autoCapitalize="none"
+        autoCorrect={false} value={value[key].join("\n")} onChangeText={(text:string)=>change({...value,[key]:text.split(/\r?\n/)})}
+        style={{minHeight:78,padding:10,color:colors.foreground,borderWidth:1,borderColor:colors.border,borderRadius:6}} />
+    </SettingsRow>)}
+    {on && <SettingsSwitch label={t("guardWeb")} value={value.allowWebSearch} disabled={busy}
+      onValueChange={checked=>change({...value,allowWebSearch:checked})} />}
+    {on && <SettingsSwitch label={t("guardSubagents")} value={value.allowSubagents} disabled={busy}
+      hint={t(hard ? "guardSubagentsHard" : "guardSubagentsGate")}
+      onValueChange={checked=>change({...value,allowSubagents:checked})} />}
+  </SettingsCard></SettingsSection>;
 }
 
 function RoleEditor({ hostId, colors }: { hostId: string; colors: PluginSurfaceProps["theme"]["colors"] }) {
@@ -94,7 +164,15 @@ function RoleEditor({ hostId, colors }: { hostId: string; colors: PluginSurfaceP
   if (!profile) return <RoleList hostId={hostId} state={data} colors={colors} category={activeCategory}
     setCategory={setCategory} open={open} busy={busy} />;
   const values: Fields = fields ?? {engine, name: profile.name, category: profile.category, model: profile.model,
-    thinkingOptionId:profile.thinkingOptionId ?? null, systemPrompt: profile.systemPrompt};
+    thinkingOptionId:profile.thinkingOptionId ?? null, systemPrompt:profile.systemPrompt,
+    ...(existing?.notes!==undefined ? {notes:existing.notes} : {}),
+    ...(existing?.guardrail ? {guardrail:existing.guardrail} : {})};
+  const clean = (lines:string[])=>lines.map(line=>line.trim()).filter(Boolean);
+  const guard = values.guardrail;
+  const parsed = guard && guardrailSchema.safeParse({...guard,writePaths:clean(guard.writePaths),
+    shellCommands:clean(guard.shellCommands),allowMcpTools:clean(guard.allowMcpTools)});
+  const saveValues = parsed?.success ? {...values,guardrail:parsed.data} : values;
+  const guardError = parsed && !parsed.success ? parsed.error.issues[0]?.message : undefined;
   const modelId = values.model.trim();
   const models = catalog.data ?? [];
   const model = models.find(m => m.id === modelId) ?? models.find(m => m.aliases?.includes(modelId));
@@ -119,7 +197,7 @@ function RoleEditor({ hostId, colors }: { hostId: string; colors: PluginSurfaceP
     setMessage(""); setProblem("");
   };
   const count = (type: "skill" | "mcp") => data.options.filter(o => o.kind === type && grants.some(g => g.id === o.id)).length;
-  const status = native ? engineNames[engine]+" · "+t("native") : profile.state === "managed" ? t("bound") : profile.state === "unbound" ? t("binding") : t("unmanaged");
+  const status = native ? engineNames[engine]+" · "+(guard?.mode==="enforced" ? enforcementFor(engine) : t("native")) : profile.state === "managed" ? t("bound") : profile.state === "unbound" ? t("binding") : t("unmanaged");
   return <>
     <SettingsSection title={creating ? t("newRole") : profile.name}><SettingsCard>
       <SettingsAction label={creating ? t("newDraft") : status} hint={profile.id || undefined} actionLabel={dirty ? t("discardBack") : t("back")}
@@ -135,7 +213,8 @@ function RoleEditor({ hostId, colors }: { hostId: string; colors: PluginSurfaceP
           hint={creating ? t("providerHint") : t("locked")}
           onValueChange={next=>{
             if (!creating || next===engine) return;
-            setFields({...values, engine:next, model:"", thinkingOptionId:null});
+            const {guardrail:_,notes,...common}=values;
+            setFields({...common, ...(next!=="codex" && notes!==undefined?{notes}:{}),engine:next,model:"",thinkingOptionId:null});
             setAdding(false); setProblem(""); setMessage("");
           }} />
         <SettingsSelect key={modelProvider} label={engineNames[engine]+" "+t("model")} value={model?.id || modelId || t("chooseModel")}
@@ -157,14 +236,18 @@ function RoleEditor({ hostId, colors }: { hostId: string; colors: PluginSurfaceP
           options={[{value:"", label:t("modelDefault")}, ...levels]}
           hint={model && missingStrength ? t("missingEffort", {effort:strength}) : undefined}
           onValueChange={value => setFields({...values, thinkingOptionId:value || null})} />
+        {native && <SettingsInput key={"notes"+formKey} label={t("guardNotes")} initialValue={values.notes ?? ""} disabled={busy}
+          hint={t("guardNotesHint")}
+          onChangeText={value=>setFields({...values,notes:value.slice(0,400)})} />}
         <SettingsRow label={t("prompt")}><TextInput value={values.systemPrompt} multiline editable={!busy}
           accessibilityLabel={t("prompt")} placeholder={t("promptHint")} onChangeText={(value: string) => setFields({...values, systemPrompt:value})}
           style={{minHeight:110, padding:10, color:colors.foreground, borderWidth:1, borderRadius:6, borderColor:colors.border}} /></SettingsRow>
       </SettingsCard></SettingsSection>
-      {native ? <SettingsSection title={t("grants")}><SettingsCard>
-        <SettingsRow label={t("native")} hint={t("nativeHint")} />
-      </SettingsCard></SettingsSection> : <>
+      {!creating && <DefaultMembers key={profile.id} lead={profile.id} profiles={data.profiles} disabled={busy || dirty} />}
+      {native ? <GuardrailEditor engine={engine} value={guard ?? emptyGuardrail} busy={busy} colors={colors}
+        change={guardrail=>setFields({...values,guardrail})} /> : <>
       <SettingsSection title={t("grants")}><SettingsCard>
+        <SettingsRow label={t(enforcementLabels["codex-launcher"])} hint={"codex-launcher · "+t("guardCodexHint")} />
         <SettingsRow label={t("grantCount", {skills:count("skill"), servers:count("mcp")})}
           hint={t("grantHint")} />
         {data.warnings?.map(w => <SettingsRow key={w} label={diagnostic(w, locale)} />)}
@@ -175,9 +258,10 @@ function RoleEditor({ hostId, colors }: { hostId: string; colors: PluginSurfaceP
       </>}
       <SettingsSection title={t("changes")}><SettingsCard>
         <SettingsAction label={dirty ? t("unsaved") : t("settings")} actionLabel={creating ? t("create") : t("save")}
-          disabled={busy || invalidChoice || !values.name.trim() || !values.model.trim() || !values.category.trim() || (!creating && !dirty)}
-          onPress={() => change.mutate(creating ? {action:"create", fields:values, grants, revision:formRevision} :
-            {action:"update", profile:profile.id, fields:values, grants, revision:formRevision})} />
+          error={guardError ? diagnostic(guardError,locale) : undefined}
+          disabled={busy || invalidChoice || !!guardError || !values.name.trim() || !values.model.trim() || !values.category.trim() || (!creating && !dirty)}
+          onPress={() => change.mutate(creating ? {action:"create", fields:saveValues, grants, revision:formRevision} :
+            {action:"update", profile:profile.id, fields:saveValues, grants, revision:formRevision})} />
         {dirty && <SettingsAction label={t("revert")} actionLabel={t("undo")} disabled={busy}
           onPress={() => {setFields(null); setDraft(null); setFormKey(k=>k+1); setProblem("");}} />}
         {message && <SettingsRow label={t(message)} />}

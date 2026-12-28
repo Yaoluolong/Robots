@@ -18,8 +18,14 @@ function load(relative, overrides={}) {
   return mod.exports;
 }
 const {registerTeam}=load('../server/team.ts',{
-  '../shared/diagnostics':load('../shared/diagnostics.ts'),
+  "../shared/capabilities":load("../shared/capabilities.ts"),
+  // These roster fixtures have no Python launcher or real policy. Exercise
+  // the capability service against a provisioned bundle in capabilities.cjs.
+  "./capabilities":{approvalInstructions:"robots-capability-decision",approvalInstructionsEn:"robots-capability-decision",createCapabilities:()=>({
+    dispatch:async()=>{},close:async()=>{},decide:async()=>false,member:async()=>({handled:false}),
+  })},
   '../shared/team':load('../shared/team.ts'),
+  '../shared/diagnostics':load('../shared/diagnostics.ts'),
   './health':{readRoleHealth:async()=>({managed:health,native}),checkNativeProviders:async()=>{}},
   './reports':load('../server/reports.ts'),
   './dispatch':load('../server/dispatch.ts'),
@@ -44,8 +50,22 @@ function fixture(t) {
   health = new Map(profiles.map(p=>[p.provider,{provider:p.provider,ok:true,issue:null}]));
   const hooks=new Map();
   const team=registerTeam({addHook:(name,handler)=>{hooks.set(name,handler);return()=>{};}},home);
-  return {hooks,team};
+  return {hooks,team,home};
 }
+
+test('archived launchers never appear as active leads or delegates', async t=>{
+  const {team,home,hooks}=fixture(t);
+  const file=path.join(home,'role-allowlist/policy.json');
+  const policy=JSON.parse(fs.readFileSync(file,'utf8'));
+  policy.roles.design.archived=true;
+  fs.writeFileSync(file,JSON.stringify(policy));
+  assert.equal(await team.instructions('design','DESIGN'),undefined);
+  assert(!(await team.instructions('lead','LEAD')).includes('Planner'));
+  assert(!(await team.instructions('lead','LEAD',['DESIGN'])).includes('Planner'));
+  await assert.rejects(hooks.get('workspace.create.before')({
+    request:{metadata:{'robots.team':{lead:'LEAD',members:['DESIGN']}}}
+  }),/成员/);
+});
 
 test('unhealthy members are omitted from the lead instructions', async t=>{
   const {team}=fixture(t);
@@ -193,6 +213,36 @@ test('board requires a matching assignment, task, parent and member, and never p
   assert.equal(boardTasks(f.metadata,'other').rows.length,0);
   assert.equal(boardTasks({...f.metadata,'robots.task.bad':{}},'leader').invalid,1);
 });
+test('Antigravity ACP turns link the exact dispatch and acknowledge the report without user messages',async t=>{
+  const {hooks}=fixture(t);
+  const lead=addNative('antigravity','Lead','gemini-4-carbon');
+  const profile=addNative('antigravity','Reviewer','gemini-4-neon');
+  const assignment='robots-dispatch-'+'a'.repeat(64);
+  const metadata={'robots.team':{lead},'robots.leaderAgent':'leader','robots.task.test':{
+    version:1,leadId:'leader',key:'plan',profile,agentId:'member',updatedAt:'now',
+    attempts:{[assignment]:{messageId:assignment,state:'accepted',stage:'send',updatedAt:'now'}},
+  }};
+  const workspace={id:'w',refresh:async()=>({metadata}),setMetadata:async patch=>Object.assign(metadata,patch)};
+  let notice;
+  const finish=async (agent,turnId)=>{
+    const entries=[{turnId,item:{type:'assistant_message',text:'done'}}];
+    const handle={id:agent.id,timeline:{refetch:async()=>({entries})},send:async (_,opts)=>{notice=opts.messageId;}};
+    const paseo={workspaces:{ref:()=>workspace},agents:{ref:id=>({...handle,id})}};
+    await hooks.get('agent.turn.after')({turnId,outcome:{kind:'completed'},
+      agent:{provider:'antigravity',workspaceId:'w',...agent}},{paseo});
+  };
+  await finish({id:'member',parentAgentId:'leader',metadata:{'robots.member':profile,'robots.taskKey':'plan'}},
+    'acp:'+assignment);
+  const row=()=>boardTasks(metadata,'leader').rows[0];
+  assert.equal(row().group,'reported');
+  assert.equal(row().detail,'回报已排队');
+  const leader={id:'leader',metadata:{'robots.lead':lead}};
+  await finish(leader,'acp:'+notice+'-unrelated');
+  assert.equal(row().detail,'回报已排队');
+  await finish(leader,'acp:'+notice);
+  assert.equal(row().detail,'已回报');
+});
+
 test('member receipts prefer the current user message and support providers with only a turn ID',async t=>{
   const {hooks}=fixture(t);
   for (const source of ['clientMessageId','messageId','turnId']) {
@@ -240,6 +290,29 @@ test('native leads use their own defaults and share only explicitly selected cro
   assert.equal(result.config.systemPrompt,'Writer role');
   assert.equal(result.metadata['robots.lead'],lead);
   assert.deepEqual(result.metadata['robots.members'],['DESIGN',other]);
+});
+
+test('Antigravity teams keep role models distinct and leave ordinary sessions alone',async t=>{
+  const {team,hooks,home}=fixture(t);
+  const lead=addNative('antigravity','Lead','gemini-4-neon');
+  native[0].thinkingOptionId='xhigh';
+  const reviewer=addNative('antigravity','Reviewer','claude-sonnet-5-5');
+  const other=addNative('claude','Other','claude-sonnet-5-5');
+  const instructions=await team.instructions('antigravity',lead);
+  assert(instructions.includes(reviewer) && !instructions.includes(other));
+  const metadata={'robots.team':{lead}};
+  const paseo={workspaces:{ref:()=>({refresh:async()=>({metadata})})}};
+  const create=hooks.get('agent.create.before');
+  const result=await create({request:{workspaceId:'w',config:{provider:'codex'}}},{paseo});
+  assert.equal(result.config.provider,'antigravity');
+  assert.equal(result.config.model,'gemini-4-neon');
+  assert.equal(result.config.thinkingOptionId,'xhigh');
+  assert.equal(result.config.modeId,undefined);
+  assert.equal(result.metadata['robots.lead'],lead);
+  const ordinary={config:{provider:'antigravity/claude-sonnet-5-5'}};
+  // Ordinary conversations must still open if Robots cannot read its role store.
+  fs.writeFileSync(path.join(home,'role-allowlist/policy.json'),'invalid');
+  assert.equal(await create({request:ordinary},{paseo:{}}),undefined);
 });
 
 test('shared provider health is role-specific and never blocks ordinary sessions',async t=>{
@@ -291,6 +364,43 @@ test('snapshot checks aliases, nested model IDs, unavailable engines, and unsupp
   assert.match(roles[3].issue,/未列出模型/);
   assert.match(roles[4].issue,/暂不可用/);
   assert.equal(roles[5].issue,'disabled');
+});
+
+test('lead instructions follow the actual guarded roster for every engine',async t=>{
+  const {team}=fixture(t);
+  const leaders=[['lead','LEAD']];
+  for (const engine of ['antigravity','claude','copilot','opencode','pi']) {
+    const id=addNative(engine,engine+' lead');
+    leaders.push([engine,id]);
+  }
+  const ordinary=addNative('pi','No guard');
+  const guarded=addNative('opencode','Guarded');
+  native.at(-1).guardrail={mode:'enforced',writePaths:[],shellCommands:['pwd'],
+    allowWebSearch:false,allowSubagents:false,allowMcpTools:[]};
+  native.at(-1).notes="short duty";
+  for (const [provider,id] of leaders) {
+    const empty=await team.instructions(provider,id,[ordinary]);
+    assert(!empty.includes('robots-capability-decision'));
+    assert(!(await team.instructions(provider,id,[])).includes('robots-capability-decision'));
+    const active=await team.instructions(provider,id,[guarded]);
+    assert(active.includes('robots-capability-decision') && active.includes('short duty'));
+    assert(!active.includes('Guarded role') && !active.includes('核心玩法'));
+    assert((await team.instructions(provider,id,['DESIGN'])).includes('robots-capability-decision'));
+  }
+});
+
+test('enforced native roles pin default for hook-backed engines only',async t=>{
+  const {hooks}=fixture(t);
+  for (const engine of ['antigravity','claude','copilot','opencode','pi']) {
+    const member=addNative(engine,'Guarded '+engine);
+    native.at(-1).guardrail={mode:'enforced',writePaths:[],shellCommands:[],
+      allowWebSearch:false,allowSubagents:false,allowMcpTools:[]};
+    const request={config:{provider:engine,modeId:'unrestricted'},metadata:{'robots.member':member}};
+    const value=await hooks.get('agent.create.before')({request},{paseo:{}});
+    if (['antigravity','claude'].includes(engine)) assert.equal(value.config.modeId,'default');
+    else assert.equal(value,undefined);
+    assert.equal(await hooks.get('agent.create.before')({request:{...request,metadata:{}}},{paseo:{}}),undefined);
+  }
 });
 
 test('English lead instructions and preflight errors use the team language', async t=>{

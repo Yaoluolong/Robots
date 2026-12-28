@@ -3,8 +3,9 @@ import os
 import re
 
 from policy import load_json, require
+from guardrail import validate_guardrail
 
-ENGINES = {"claude", "copilot", "opencode", "pi"}
+ENGINES = {"claude", "copilot", "opencode", "pi", "antigravity"}
 
 
 def fields_for(fields, previous=None):
@@ -17,6 +18,13 @@ def fields_for(fields, previous=None):
             isinstance(fields["systemPrompt"], str) and len(fields["systemPrompt"]) <= 65536,
             "名称、分类、模型或提示词无效")
     result = dict(engine=engine, name=name, category=category, model=model, systemPrompt=fields["systemPrompt"])
+    previous_fields = previous or {}
+    notes = fields.get("notes", previous_fields.get("notes", ""))
+    require(isinstance(notes, str) and len(notes) <= 400, "职责摘要最多 400 字")
+    if notes or "notes" in fields or "notes" in previous_fields:
+        result["notes"] = notes
+    if "guardrail" in fields or "guardrail" in previous_fields:
+        result["guardrail"] = validate_guardrail(fields.get("guardrail", previous_fields.get("guardrail")))
     thinking = fields.get("thinkingOptionId", previous.get("thinkingOptionId")
                           if previous and previous["model"] == model else None)
     if thinking is not None:

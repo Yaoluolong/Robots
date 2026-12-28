@@ -1,3 +1,4 @@
+import type {GrantItem} from "../shared/capabilities";
 import {createHash} from "node:crypto";
 import type {PluginHookContext} from "@getpaseo/plugin/server";
 import {z} from "zod";
@@ -17,7 +18,8 @@ const recordSchema = z.object({version:z.literal(1), leadId:z.string(), key:z.st
   attempts:z.record(z.string(),attemptSchema), turns:z.record(z.string(),z.string()), updatedAt:z.string()});
 
 type Input = {paseo:PaseoApi; workspaceId:string; leadId:string; turnId:string; language?:string;
-  task:{profile:string; key:string; task:string};
+  task:{profile:string; key:string; task:string; grants?:GrantItem[]};
+  prepareGrants?:(agentId:string,assignment:string,abort:boolean)=>Promise<void>;
   create:{title:string; config:CreateOptions["config"]}};
 const hash = (text:string)=>createHash("sha256").update(text).digest("hex");
 const now = ()=>new Date().toISOString();
@@ -68,6 +70,20 @@ async function legacyMember(input:Input) {
   throw new Error("无法完整核对已有成员任务；未创建或派发，请稍后重试");
 }
 
+/** A roster change blocks future work, but not the receipt of a prior assignment. */
+export function hasDispatchReceipt(metadata:Readonly<Record<string,unknown>>,leadId:string,
+  agent:{id:string;provider:string;metadata:Readonly<Record<string,unknown>>},assignment?:string) {
+  const task=agent.metadata[taskKey];
+  if (typeof task!=="string" || !assignment) return false;
+  const record=recordSchema.safeParse(metadata["robots.task."+hash(leadId+"\0"+task)]).data;
+  if (!record || record.agentId!==agent.id || record.leadId!==leadId || record.key!==task ||
+      record.profile!==agent.metadata[memberTag] ||
+      (record.create && record.create.config.provider.split("/")[0]!==agent.provider)) return false;
+  const attempt=record.attempts[assignment];
+  return attempt?.messageId===assignment && attempt.stage==="send" &&
+    (attempt.state==="accepted" || attempt.state==="sending");
+}
+
 export function createTaskDispatcher() {
   const pending=new Map<string,Promise<unknown>>();
   async function dispatch(input:Input) {
@@ -92,7 +108,7 @@ export function createTaskDispatcher() {
     const turnKey=hash(turnId);
     const canonical="robots-dispatch-"+hash(leadId+"\0"+task.key+"\0"+turnId);
     let messageId=record.turns[turnKey] ?? canonical;
-    const digest=hash(task.task);
+    const digest=hash(task.grants?.length ? JSON.stringify([task.task,task.grants]) : task.task);
     const latest=Object.values(record.attempts).at(-1);
     if (!record.turns[turnKey] && !record.attempts[canonical] && latest?.stage==="send" && latest.state!=="accepted") {
       if (latest.taskHash!==digest)
@@ -115,6 +131,7 @@ export function createTaskDispatcher() {
     const attempts=Object.keys(record.attempts);
     for (const id of attempts.slice(0,Math.max(0,attempts.length-50))) delete record.attempts[id];
     await persist();
+    let prepared=false, sent=false;
     try {
       let handle=paseo.agents.ref(record.agentId);
       const snapshot=await bounded(handle.refresh(),"member lookup");
@@ -130,11 +147,21 @@ export function createTaskDispatcher() {
       }
       record.state="ready";delete record.error;
       record.attempts[messageId].stage="send";await persist();
-      await bounded(handle.send(task.task,{messageId,activeTurnBehavior:"queue",sourceAgentId:leadId}),"member send");
+      if (input.prepareGrants) {
+        prepared=true;
+        await input.prepareGrants(handle.id,messageId,false);
+      }
+      const prompt = task.grants?.length ? task.task+(input.language==="en" ? "\nThe lead preassigned the following temporary grants. " : "\n主负责人已预分配临时能力：")+JSON.stringify(task.grants) : task.task;
+      await bounded(handle.send(prompt,{messageId,activeTurnBehavior:"queue",sourceAgentId:leadId}),"member send");
+      sent=true;
       record.attempts[messageId]={...record.attempts[messageId],state:"accepted",updatedAt:now()};
       await persist();
       return {agentId:handle.id,messageId,state:"accepted" as const};
     } catch (error) {
+      if (prepared && !sent && input.prepareGrants) {
+        // An ambiguous send is not authority to leave new capabilities live.
+        await input.prepareGrants(record.agentId,messageId,true);
+      }
       const detail=dispatchError(error);
       record.state="uncertain";record.error=detail;
       record.attempts[messageId]={...record.attempts[messageId],state:"uncertain",error:detail,updatedAt:now()};

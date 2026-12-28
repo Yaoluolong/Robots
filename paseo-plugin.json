@@ -4,10 +4,10 @@
     "paseo": ">=0.18.2"
   },
   "name": "Robots",
-  "description": "Coordinate teams across Codex, Claude Code, GitHub Copilot, OpenCode and Pi, track tasks and manage Codex tool access.",
+  "description": "Coordinate teams across six providers with lead-approved grants, Codex tool controls, Antigravity and Claude Code hooks, and Paseo permission checks.",
   "translations": {
     "zh-CN": {
-      "description": "用 Codex、Claude Code、GitHub Copilot、OpenCode 和 Pi 组建团队，并行派工、跟踪回报，管理 Codex 工具授权。",
+      "description": "六种引擎均可组队、派工和审批临时能力，支持 Codex 工具授权、Antigravity 与 Claude Code 硬护栏，以及其他原生引擎的 Paseo 权限检查。",
       "media": [
         "assets/robots.zh-CN.png"
       ]

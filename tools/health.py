@@ -66,6 +66,7 @@ def audit(home, *, roles_only=False, team=False):
         profile = next((p for p in config['daemon']['agentProfiles'] if p['id'] == role['profile']), {})
         issue = role_issue(home, provider, config=config, policy=policy)
         roles.append({'provider': provider, 'profile': role['profile'], 'name': profile.get('name', provider),
+                      **({'archived': True} if role.get('archived') is True else {}),
                       'ok': issue is None, 'issue': issue})
     _, native = read_native(directory / "native-roles.json", config)
     for ident, role in native.items():

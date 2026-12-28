@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export const nativeEngines = ["claude", "copilot", "opencode", "pi", "antigravity"] as const;
+
 // An omitted roster follows the category. An explicit empty roster permits no delegation.
 export const membersSchema = z.array(z.string().min(1)).refine(
   ids => new Set(ids).size === ids.length, "团队成员不能重复",

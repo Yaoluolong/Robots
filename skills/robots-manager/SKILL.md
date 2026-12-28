@@ -7,7 +7,11 @@ description: 在本机 Paseo 创建、编辑和删除 Robot。按职责挑选可
 
 ## 选择提供方
 
-创建时可用 `--engine codex|claude|copilot|opencode|pi`，默认 `codex`。模型 ID 使用目标主机上的目录值，保留 OpenCode、Pi 等模型 ID 中的斜线。非 Codex 角色使用提供方原生权限，创建时不传 `--grants-file`，也不执行 `grant` 或 `revoke`。用 `list` 获取 revision 后创建。更新时保留原提供方。跨提供方派工需在新工作区中指定成员。
+创建时可用 `--engine codex|claude|copilot|opencode|pi|antigravity`，默认 `codex`。模型 ID 使用目标主机上的目录值，保留 OpenCode、Pi 等模型 ID 中的斜线。非 Codex 角色可在 Robots 编辑页开启原生护栏。Antigravity 与 Claude Code 使用工具调用前钩子，其他原生引擎只检查提供方提交的权限请求。本脚本创建非 Codex 角色时不传 `--grants-file`，也不执行 `grant` 或 `revoke`。用 `list` 获取 revision 后创建。更新时保留原提供方。
+
+用户把现有岗位改交其他提供方时，先核对岗位名称、分类、职责和原绑定，备份后保留旧会话需要的启动配置。支持归档的主机可按[维护指南](../../README.zh-CN.md#升级与归档)归档旧绑定。检查在用名单中每个岗位只有一位执行者。可以在负责人编辑页设置多位默认跨提供方成员，新建工作区选择该负责人即可。单次变更只调整该工作区的指定成员。
+
+反重力角色选 `--engine antigravity`。运行 `paseo provider models antigravity --json` 查看目标主机的目录，用 `--model` 传入原始 `id`，可用 `--thinking` 指定该模型的 `thinkingOptionIds` 中的值。没有选项时省略该参数。更新时传 `--thinking default` 恢复模型默认值。
 
 ## 按职责创建 Codex 角色
 

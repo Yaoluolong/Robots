@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 from native import Native, plan, set_roots, verify
+from codex_grants import CodexGrants, TOOL, USE
 from policy import Denied, Policy, require
 from paseo_skills import refresh as refresh_paseo_skills
 
@@ -28,7 +29,7 @@ PROBES = {"model/list", "collaborationMode/list", "account/read", "account/rateL
           "experimentalFeature/list"}
 OPEN = {"thread/start", "thread/resume", "thread/fork"}
 SESSION = {"turn/start", "turn/steer", "turn/interrupt", "thread/archive", "thread/unarchive",
-           "thread/inject_items", "thread/unsubscribe", "thread/rollback", "thread/compact/start", "thread/goal/set",
+           "thread/inject_items", "thread/unsubscribe", "thread/rollback", "thread/revert", "thread/compact/start", "thread/goal/set",
            "thread/goal/get", "thread/goal/clear", "thread/backgroundTerminals/list",
            "thread/backgroundTerminals/terminate", "mcpServerStatus/list", "mcpServer/tool/call",
            "mcpServer/resource/read"}
@@ -42,7 +43,7 @@ def output(message):
 
 
 def guard_params(params, policy):
-    for key in ("dynamicTools", "selectedCapabilityRoots", "environments", "history", "path"):
+    for key in ("dynamicTools", "isolatedDynamicTools", "selectedCapabilityRoots", "environments", "history", "path"):
         require(not params.get(key), f"unsupported capability override: {key}")
     if "config" not in params or params["config"] is None:
         return
@@ -77,6 +78,29 @@ def empty_local_registration(item):
             and item.get("tools") == {} and item.get("resources") == [] and item.get("resourceTemplates") == [])
 
 
+COMPACT_ERROR_PREFIX = "Error running remote compact task:"
+COMPACT_RECOVERY = (
+    "Robots：Codex 无法验证旧会话的压缩上下文。切换 API 后，请用同一 Robots 角色"
+    "新建会话，并复制继续工作所需的文字上下文。"
+)
+
+
+def explain_compact_failure(error):
+    if not isinstance(error, dict):
+        return error
+    message = error.get("message")
+    if not isinstance(message, str) or not message.startswith(COMPACT_ERROR_PREFIX):
+        return error
+    try:
+        payload, _ = json.JSONDecoder().raw_decode(message[len(COMPACT_ERROR_PREFIX):].lstrip())
+    except ValueError:
+        return error
+    upstream = payload.get("error") if isinstance(payload, dict) else None
+    if not isinstance(upstream, dict) or upstream.get("code") != "invalid_encrypted_content":
+        return error
+    return {**error, "message": message + "\n\n" + COMPACT_RECOVERY}
+
+
 class Bridge:
     def __init__(self, policy, args):
         self.policy = policy
@@ -87,6 +111,11 @@ class Bridge:
                 "Paseo role binding mismatch")
         self.managed = bool(cwd)
         self.cwd = Path(cwd or os.getcwd()).resolve(strict=True)
+        agent = os.environ.get("PASEO_ALLOWLIST_AGENT_ID")
+        require(not agent or self.managed and os.environ.get("PASEO_AGENT_ID", agent) == agent,
+                "managed agent identity mismatch")
+        self.grants = CodexGrants(policy, self.cwd, agent) if agent else None
+        self.grant_tasks = set()
         self.native = None
         self.server_requests = set()
         self.threads = set()
@@ -96,7 +125,25 @@ class Bridge:
         self.failure = None
         self.serial = asyncio.Lock()
 
+    async def catalog(self, **options):
+        effective = self.policy
+        if self.grants:
+            effective = self.grants.overlay()
+            await set_roots(self.native, effective)
+        return await verify(self.native, effective, self.cwd, **options)
+
+    async def answer_grant(self, msg):
+        result = await self.grants.dynamic(msg["params"], self.threads)
+        await self.native.send({"id":msg["id"], "result":result})
+
     async def event(self, msg):
+        if (self.grants and msg.get("method") == "item/tool/call" and "id" in msg
+                and (msg.get("params") or {}).get("tool") == USE):
+            # Do not block the native protocol reader on a second app-server.
+            task = asyncio.create_task(self.answer_grant(msg))
+            self.grant_tasks.add(task)
+            task.add_done_callback(self.grant_tasks.discard)
+            return
         if msg.get("method") == "thread/started":
             thread = msg["params"]["thread"]["id"]
             if thread not in self.threads:
@@ -104,6 +151,19 @@ class Bridge:
                 return
         if "id" in msg and "method" in msg:
             self.server_requests.add(msg["id"])
+        if self.managed and "id" not in msg:
+            method = msg.get("method")
+            params = msg.get("params") or {}
+            if method == "error" and not params.get("willRetry"):
+                error = explain_compact_failure(params.get("error"))
+                if error is not params.get("error"):
+                    msg = {**msg, "params": {**params, "error": error}}
+            if method == "turn/completed":
+                turn = params.get("turn") or {}
+                if turn.get("status") == "failed":
+                    error = explain_compact_failure(turn.get("error"))
+                    if error is not turn.get("error"):
+                        msg = {**msg, "params": {**params, "turn": {**turn, "error": error}}}
         output(msg)
 
     async def initialize(self, params):
@@ -119,7 +179,7 @@ class Bridge:
         await self.native.send({"method": "initialized", "params": {}})
         if self.managed:
             await set_roots(self.native, self.policy)
-            await verify(self.native, self.policy, self.cwd)
+            await self.catalog()
         self.ready = True
         return result
 
@@ -182,9 +242,9 @@ class Bridge:
         if stale_disabled:
             # Refresh only this managed app-server and never replay a model request. Require
             # an explicit disabled row for each changed registration after the refresh.
-            await verify(self.native, self.policy, self.cwd, require_disabled=stale_disabled)
+            await self.catalog(require_disabled=stale_disabled)
             await self.native.call("config/mcpServer/reload", {})
-            await verify(self.native, self.policy, self.cwd, require_disabled=stale_disabled)
+            await self.catalog(require_disabled=stale_disabled)
             pending = await self.inventory_snapshot(thread, require_present=stale_disabled)
         if not pending:
             return
@@ -218,7 +278,7 @@ class Bridge:
             target = Path(cwds[0]).resolve(strict=True)
             if self.managed:
                 require(target == self.cwd, "skill lookup outside session cwd")
-                listing = await verify(self.native, self.policy, target)
+                listing = await self.catalog()
             else:
                 # Paseo can open a separate draft/idle commands session without a launch hook.
                 # Use its fixed provider ID for discovery, but never admit a thread in this process.
@@ -265,7 +325,7 @@ class Bridge:
         if self.failure:
             # A failed catalog lookup is recoverable only after full native/source validation.
             # Rechecks still reject changed grants; never clear the latch just to forward a turn.
-            await verify(self.native, self.policy, self.cwd)
+            await self.catalog()
             self.failure = None
         if params.get("cwd"):
             require(Path(params["cwd"]).resolve() == self.cwd, "request cwd differs from Paseo launch")
@@ -274,7 +334,7 @@ class Bridge:
             if params.get("runtimeWorkspaceRoots") is not None:
                 require([Path(p).resolve() for p in params["runtimeWorkspaceRoots"]] == [self.cwd],
                         "runtime workspace roots outside bound project")
-            listing = await verify(self.native, self.policy, self.cwd)
+            listing = await self.catalog()
             approved = {item["path"]: item["name"] for item in listing["skills"]}
             for item in params.get("input", []):
                 if item["type"] in {"skill", "mention"}:
@@ -282,6 +342,8 @@ class Bridge:
                             "native skill or mention is outside this role")
             if method in OPEN:
                 params["cwd"] = str(self.cwd)
+                if self.grants and method == "thread/start":
+                    params["dynamicTools"] = [TOOL]
                 if approved:
                     lines = [f"- {item['name']} ({item['path']}): {item['description']}" for item in listing["skills"]]
                     params["developerInstructions"] = (params.get("developerInstructions") or "") + "\nAvailable role skills:\n" + "\n".join(lines)
@@ -290,7 +352,7 @@ class Bridge:
                     thread = reply["result"]["thread"]["id"]
                     try:
                         await self.inventory(thread)
-                        await verify(self.native, self.policy, self.cwd)
+                        await self.catalog()
                     except Exception:
                         self.started.pop(thread, None)
                         raise
@@ -307,9 +369,11 @@ class Bridge:
                         and all(part.get("type") == "input_text" for part in item["content"]),
                         "unsupported Paseo instruction snapshot")
         if method in {"thread/goal/set", "thread/compact/start"}:
-            await verify(self.native, self.policy, self.cwd)
+            await self.catalog()
         if method in {"turn/start", "turn/steer", "thread/goal/set", "thread/compact/start"}:
             await self.inventory(thread)
+            if self.grants and method in {"turn/start", "turn/steer"}:
+                self.grants.admit_inputs(params.get("input", []))
         if method.startswith("mcpServer"):
             self.policy.verify()
             if method == "mcpServerStatus/list":
@@ -323,6 +387,12 @@ class Bridge:
                 return reply
             else:
                 server = params.get("server")
+                if self.grants and method == "mcpServer/tool/call":
+                    tools = self.policy.servers.get(server, (None, {}))[1].get("enabled_tools")
+                    if server not in self.policy.servers or (tools is not None and params.get("tool") not in tools):
+                        require(set(params) <= {"server", "tool", "arguments", "threadId"} and
+                                isinstance(server, str) and isinstance(params["tool"], str), "invalid delegated MCP call")
+                        return {"result":await self.grants.mcp(server + ":" + params["tool"], params.get("arguments", {}))}
                 require(server in self.policy.servers and not any(params.get(k) for k in
                         ("environmentId", "target", "connectorId", "originCallId")), "MCP server outside role")
                 enabled = self.policy.servers[server][1].get("enabled_tools")
@@ -358,6 +428,7 @@ class Bridge:
                     task.add_done_callback(pending.discard)
         finally:
             transport.close()
+            pending.update(self.grant_tasks)
             for task in pending:
                 task.cancel()
             await asyncio.gather(*pending, return_exceptions=True)
@@ -370,7 +441,8 @@ async def main():
     refresh_paseo_skills(Path(sys.argv[1]).parent)
     policy = Policy(sys.argv[1], sys.argv[2])
     args = sys.argv[3:]
-    if args[:1] == ["--bound-command"]:
+    bound = args[:1] == ["--bound-command"]
+    if bound:
         require(len(args) >= 7 and args[1] == os.environ.get("PASEO_ALLOWLIST_CWD")
                 and Path(args[2]).resolve() == Path(sys.executable).resolve()
                 and Path(args[3]).resolve() == Path(__file__).resolve()
@@ -380,7 +452,13 @@ async def main():
     verify_codex_version(version)
     if args in (["--version"], ["-V"], ["features", "list"]):
         os.execv(policy.codex, [policy.codex, *args])
-    require(args in (["app-server"], ["app-server", "--enable", "goals"]), "unsupported provider launch arguments")
+    allowed = (["app-server"], ["app-server", "--enable", "goals"])
+    agent_id = os.environ.get("PASEO_AGENT_ID", "")
+    if bound and re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", agent_id, re.IGNORECASE | re.ASCII):
+        # Paseo 0.22 also sets the caller ID for Codex tool subprocesses.
+        identity = ["-c", f"shell_environment_policy.set.PASEO_AGENT_ID={json.dumps(agent_id)}"]
+        allowed += tuple([command[0], *identity, *command[1:]] for command in allowed)
+    require(args in allowed, "unsupported provider launch arguments")
     job = asyncio.current_task()
     for sig in (signal.SIGTERM, signal.SIGINT):
         asyncio.get_running_loop().add_signal_handler(sig, job.cancel)

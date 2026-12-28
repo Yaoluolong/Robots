@@ -10,8 +10,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "launcher"))
-from main import Bridge, guard_params
-from native import config, verify
+from main import Bridge, guard_params, main as launch, verify_codex_version
+from native import config, verify, skill_list
 from policy import Denied, Policy, checked_file
 
 
@@ -21,6 +21,49 @@ class BoundaryTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ, {"PASEO_ALLOWLIST_PROVIDER": "unit", "PASEO_ALLOWLIST_CWD": os.getcwd()}):
             self.bridge = Bridge(self.policy, ["app-server"])
         self.bridge.ready = True
+
+    def test_version_identifies_codex_without_pinning_one_patch(self):
+        for output in (b"codex-cli 0.173.0", b"codex-cli 0.177.4", b"codex-cli 0.178.0-beta.1"):
+            verify_codex_version(output)
+        for output in (b"", b"codex-cli unknown", b"other 0.177.4", b"codex-cli 0.177.4\nextra"):
+            with self.assertRaises(Denied):
+                verify_codex_version(output)
+
+    async def test_paseo_caller_id_must_match_the_bound_launch(self):
+        agent_id = "12345678-1234-1234-1234-123456789abc"
+        command = [sys.executable, sys.modules["main"].__file__, "/policy.json", "unit"]
+        bound = ["--bound-command", os.getcwd(), *command]
+        identity = ["-c", f"shell_environment_policy.set.PASEO_AGENT_ID={json.dumps(agent_id)}"]
+        args = ["app-server", *identity]
+        self.enterContext(patch.dict(os.environ, {"PASEO_AGENT_ID": agent_id, "PASEO_ALLOWLIST_CWD": os.getcwd()}))
+        self.enterContext(patch("main.refresh_paseo_skills"))
+        self.enterContext(patch("main.Policy"))
+        self.enterContext(patch("main.subprocess.run", return_value=SimpleNamespace(stdout=b"codex-cli 0.177.4")))
+        self.enterContext(patch("main.asyncio.get_running_loop"))
+        bridge = self.enterContext(patch("main.Bridge"))
+        bridge.return_value.run = AsyncMock()
+        for suffix in ([], ["--enable", "goals"]):
+            with patch.object(sys, "argv", [*command[1:], *bound, *args, *suffix]):
+                await launch()
+                self.assertEqual(bridge.call_args.args[1], [*args, *suffix])
+        other_id = "abcdef01-1234-1234-1234-123456789abc"
+        for rejected in (args, [*bound, *args, "-c", "sandbox_mode=other"],
+                         [*bound, "app-server", "-c", identity[1].replace(agent_id, other_id)]):
+            with patch.object(sys, "argv", [*command[1:], *rejected]), self.assertRaisesRegex(Denied, "unsupported provider"):
+                await launch()
+        self.assertEqual(bridge.call_count, 2)
+
+    async def test_incomplete_catalog_and_config_are_denied(self):
+        cwd = Path.cwd()
+        for value in ({}, {"data": []}, {"data": [{"cwd": str(cwd), "skills": []}]},
+                      {"data": [{"cwd": str(cwd), "skills": [{"enabled": "false"}], "errors": []}]}):
+            with self.assertRaises(Denied):
+                await skill_list(SimpleNamespace(call=AsyncMock(return_value=value)), cwd)
+        for layer in ({"name": {"type": "newLayer"}, "disabledReason": "off", "config": {}},
+                      {"name": {"type": "sessionFlags"}, "config": None}):
+            with self.assertRaises(Denied):
+                await config(SimpleNamespace(call=AsyncMock(return_value={"layers": [layer], "config": {}})),
+                             self.policy, cwd)
 
     async def test_catalog_error_does_not_trigger_paseo_disk_fallback(self):
         with patch("main.verify", AsyncMock(side_effect=Denied("changed pin"))):
@@ -162,6 +205,45 @@ class BoundaryTests(unittest.IsolatedAsyncioTestCase):
         await config(native, self.policy, Path.cwd(), dormant)
         self.assertEqual(dormant, {"local": {"enabled": False, "command": "/usr/bin/false"},
                                    "remote": {"enabled": False, "url": "https://invalid.invalid"}})
+
+    async def test_native_revert_is_scoped_to_validated_thread(self):
+        self.bridge.native = SimpleNamespace(request=AsyncMock(return_value={"result": {}}))
+        self.bridge.threads.add("managed")
+        msg = {"method": "thread/revert", "params": {"threadId": "managed", "beforeTurnId": "anchor"}}
+        self.assertEqual(await self.bridge.handle(msg), {"result": {}})
+        self.bridge.native.request.assert_awaited_once_with("thread/revert", msg["params"], timeout=180)
+        with self.assertRaisesRegex(Denied, "thread has not passed allowlist validation"):
+            await self.bridge.handle({**msg, "params": {**msg["params"], "threadId": "unmanaged"}})
+
+    async def test_remote_compaction_rejection_explains_how_to_continue(self):
+        message = ('Error running remote compact task: {"type":"error","error":'
+                   '{"message":"Encrypted content item_id did not match the target item id.",'
+                   '"code":"invalid_encrypted_content"},"status":400}')
+        error = {"message": message, "codexErrorInfo": "other", "additionalDetails": None}
+        turn = {"id": "turn", "status": "failed", "error": error}
+        for method, params in (
+            ("error", {"error": error, "threadId": "thread", "turnId": "turn", "willRetry": False}),
+            ("turn/completed", {"turn": turn, "threadId": "thread"}),
+        ):
+            with self.subTest(method=method), patch("main.output") as send:
+                await self.bridge.event({"method": method, "params": params})
+                delivered = send.call_args.args[0]["params"]
+                actual = delivered["turn"]["error"] if method == "turn/completed" else delivered["error"]
+                self.assertTrue(actual["message"].startswith(message))
+                self.assertIn("同一 Robots 角色", actual["message"])
+                self.assertEqual(actual["codexErrorInfo"], "other")
+                self.assertEqual(error["message"], message)
+
+    async def test_unrelated_or_retryable_errors_pass_through(self):
+        for message, retry in (
+            ("Another failure with invalid_encrypted_content", False),
+            ('Error running remote compact task: {"error":{"code":"rate_limit_exceeded"}}', False),
+            ('Error running remote compact task: {"error":{"code":"invalid_encrypted_content"}}', True),
+        ):
+            event = {"method": "error", "params": {"error": {"message": message}, "willRetry": retry}}
+            with self.subTest(message=message, retry=retry), patch("main.output") as send:
+                await self.bridge.event(event)
+                send.assert_called_once_with(event)
 
     async def test_hold_started_notification_until_validated(self):
         event = {"method": "thread/started", "params": {"thread": {"id": "pending"}}}
