@@ -45,7 +45,7 @@ export function RolePicker({roles, value, disabled, colors, onSelect}: {
         style={{flexDirection:"row", alignItems:"center", gap:8, flexShrink:1, minWidth:0, maxWidth:"100%",
           borderWidth:1, borderColor:colors.border, borderRadius:18, paddingVertical:7, paddingHorizontal:12,
           backgroundColor:colors.surface1, opacity:disabled ? 0.5 : 1}}>
-        <Text numberOfLines={1} ellipsizeMode="tail" style={{color:colors.foreground, fontSize:14, flexShrink:1}}>{label}</Text>
+        <Text style={{color:colors.foreground, fontSize:14, flexShrink:1, minWidth:0}}>{label}</Text>
         <Icon name={open ? "ChevronUp" : "ChevronDown"} size={15} color={colors.foregroundMuted} />
       </Pressable>
     </SettingsRow>

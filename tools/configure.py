@@ -65,6 +65,7 @@ PREVIOUS_FILES = {
         "a8fdef3572458204054fc3f4cf562394d59d0fb9b3fa052e1668c2d1e997ef86",
         "b05106680f18985247dcab38949c7d65b2668695fb710fdebbb3a56458477f2c",
         "b64237cfada70ac043537d1c6c9c462248bca41948a03f0243f12dca2cd9efbe",
+        "b776dbb44081bc3688e5f2d27a3840d7b298dc2507b51473830cb0e0bbcc0cbd",
         "cde51dc68c35347d6a9706acd374a618bf84365d0b1cb907f50f1aec17853bc2",
         "f9e0f1b3f8aff3635b5b3e58fdf4fc5858614388c3ba383f84275b233b658ff8",
     },
@@ -111,10 +112,12 @@ PREVIOUS_FILES = {
     "client/messages.ts": {
         "05fee424d1bbb0d3329a82cb7bac98e29b1cc528cf08eb68f033bb7becbdb5e4",
         "2df637c736d5968b3b69cb74eefb2ca1b857ba125c58ed44eb237bbc302cd9ca",
+        "ada8c443dbb1090a46257fa79e2d622be804bf37a502e8e9b6ee06820c65c994",
     },
     "client/team-selection.ts": {
         "080e7cad3536e6ef83fef59ccabe707a6e4b99a04ff57f83610713c9e17fd51a",
         "10471e5865bb1411cae50243b3e278fd88096fef4bde15b22ce3a3fa00df2114",
+        "8730e659efc48db62ea2e4f08a4d501cb776ec4cb80a6a01cd263245aabe2187",
     },
     "client/web.ts": {
         "00005e243428d54ee81edaa45812bdac4cb6ae616c0894810cfcf918e573d18d",
@@ -314,6 +317,7 @@ PREVIOUS_FILES = {
         "e579dcb289891f0aed9814a2f84dbc4c857806e85b35a6e1ecd9586e563d907d",
         "e687905728d498fe0179b5baae5f9ea464471267e2ca29aeb0552d0f42a2a4ee",
         "f1bdcdc678ddf1f1adc94cf3aac7f2a4fb3c9de769800930e3cf5d71d256bd7e",
+        "f79e92b3931116b292b0c56ab691ba4eb1ec67617655f54d0dda228c226bd1bd",
         "f9800819a10e3f2463017d1be93fe77221d18d052ea90b21a95c63a8a0bd5439",
         "fab7da8a0f1b6fa13a1cf231c771b2082fe07b8d52e3343262a604be5e67b652",
     },

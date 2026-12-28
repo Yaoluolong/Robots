@@ -17,21 +17,23 @@ const writer = {id:'writer',category:'studio',name:'Writer',engine:'antigravity'
   provider:'antigravity',model:'gemini-4-neon'};
 const pair = {lead:lead.id,member:writer.id,provider:writer.provider,model:writer.model};
 
-test('a default snapshots the healthy local roster and only the pinned guest', () => {
+test('selecting a lead snapshots all healthy roles in the same category', () => {
   const roles = [lead, peer, writer, {...writer,id:'other'}, {...peer,id:'disabled',issue:'offline'},
     {...peer,id:'elsewhere',category:'other'}];
-  assert.deepEqual(teamChoices(roles,lead.id,[pair]).initial, {lead:lead.id,members:[peer.id,writer.id]});
-  assert.deepEqual(teamChoices(roles,peer.id,[pair]).initial, {lead:peer.id});
-  assert.deepEqual(teamChoices(roles,lead.id,[]).initial, {lead:lead.id});
+  const expected = {lead:lead.id,members:[peer.id,writer.id,'other']};
+  assert.deepEqual(teamChoices(roles,lead.id,[pair]).initial, expected);
+  assert.deepEqual(teamChoices(roles,lead.id,[]).initial, expected);
+  assert.deepEqual(teamChoices(roles,'elsewhere',[]).initial, {lead:'elsewhere',members:[]});
 });
 
-test('a saved guest cannot silently follow a replacement, new model or changed category', () => {
+test('the saved roster flags a guest whose identity, provider or model changes', () => {
   for (const changes of [{id:'replacement'},{category:'other'},{provider:'other'},{model:'other'},
     {issue:'unavailable'},{engine:undefined}]) {
-    const {initial} = teamChoices([lead,peer,{...writer,...changes}],lead.id,[pair]);
-    assert.deepEqual(initial,{lead:lead.id});
+    const result = teamChoices([lead,peer,{...writer,...changes}],lead.id,[pair]);
+    assert.deepEqual(result.defaultGuests,[]);
+    assert.deepEqual(result.unavailable,[pair]);
   }
-  assert.deepEqual(teamChoices([lead,peer], lead.id, [pair]).initial, {lead:lead.id});
+  assert.deepEqual(teamChoices([lead,peer], lead.id, [pair]).unavailable, [pair]);
 });
 
 test('two roles with the same model are selected and validated independently', () => {
@@ -40,11 +42,12 @@ test('two roles with the same model are selected and validated independently', (
   const bindings = [pair,reviewPair,{...pair,lead:peer.id}];
   const roles = [lead,peer,writer,reviewer,{...writer,id:'unrelated'}];
   const choices = teamChoices(roles,lead.id,bindings);
-  assert.deepEqual(choices.initial, {lead:lead.id,members:[peer.id,writer.id,reviewer.id]});
+  assert.deepEqual(choices.initial, {lead:lead.id,members:[peer.id,writer.id,reviewer.id,'unrelated']});
+  assert.deepEqual(choices.defaultGuests, [writer,reviewer]);
   assert.deepEqual(choices.unavailable, []);
   for (const change of [{id:'replacement'},{issue:'offline'},{model:'changed'},{category:'other'}]) {
     const result = teamChoices([lead,peer,writer,{...reviewer,...change}],lead.id,bindings);
-    assert.deepEqual(result.initial,{lead:lead.id,members:[peer.id,writer.id]});
+    assert.deepEqual(result.defaultGuests,[writer]);
     assert.deepEqual(result.unavailable,[reviewPair]);
   }
 });

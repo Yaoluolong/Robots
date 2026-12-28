@@ -2,8 +2,6 @@ import type { PluginComposer } from "@getpaseo/plugin/client";
 import type { EditorState, TeamPair } from "../shared/editor";
 import type { Team } from "../shared/team";
 
-// Apply saved defaults only when the user picks a different lead. Catalog
-// refreshes, resumed drafts and explicit opt-outs must never rewrite the roster.
 export function teamChoices(roles: EditorState["profiles"], lead: string, pairs: TeamPair[]) {
   const role = roles.find(p=>p.id===lead);
   const candidates = roles.filter(p=>p.category===role?.category && p.id!==lead);
@@ -14,8 +12,8 @@ export function teamChoices(roles: EditorState["profiles"], lead: string, pairs:
   const defaultGuests = otherProviders.filter(p=>!p.issue && bindings.some(pair=>
     p.id===pair.member && p.provider===pair.provider && p.model===pair.model));
   const unavailable = bindings.filter(pair=>!defaultGuests.some(p=>p.id===pair.member));
-  const initial:Team = role && !role.issue && defaultGuests.length
-    ? {lead,members:[...available,...defaultGuests.map(p=>p.id)]} : {lead};
+  const initial: Team = role && !role.issue
+    ? {lead, members:candidates.filter(p=>!p.issue).map(p=>p.id)} : {lead};
   return {role,candidates,sameProvider,otherProviders,available,initial,defaultGuests,unavailable};
 }
 

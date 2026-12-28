@@ -10,7 +10,7 @@ Most multi-agent setups throw every global Skill, MCP server, and shell/write pe
 
 **Robots** isolates teams by **project workspace, role category, and per-role least-privilege boundaries** across **Codex, Antigravity, Claude Code, GitHub Copilot, OpenCode, and Pi**. Each role gets only the Skills, MCP tools, paths, and commands its job requires—and when a task legitimately exceeds those boundaries, the member requests temporary access from the workspace lead instead of running with permanent blanket permissions.
 
-[Why Project Isolation](#why-project-isolated-agent-teams) · [Walkthrough](#build-a-team) · [Permissions](#permissions) · [Temporary Access](#temporary-access) · [Install](#manual-installation) · [Release archive](https://github.com/Yaoluolong/Robots/releases/tag/v1.11.0) · [Verification](docs/acceptance.md)
+[Why Project Isolation](#why-project-isolated-agent-teams) · [Walkthrough](#build-a-team) · [Permissions](#permissions) · [Temporary Access](#temporary-access) · [Install](#manual-installation) · [Release archive](https://github.com/Yaoluolong/Robots/releases/tag/v1.11.1) · [Verification](docs/acceptance.md)
 
 ## Why project-isolated agent teams?
 
@@ -46,7 +46,7 @@ On a single Paseo host, you can maintain completely separate categories without 
 ## Build a team
 
 1. Open **Robots → New Robot**. Choose a provider, select a model and reasoning effort, assign a **category** (your project team boundary), and configure its allowlist or guardrail. To switch an existing role to another provider, create a new role.
-2. Put collaborating roles in the same category. Automatic selection stays within the lead’s provider and category. Turn on **Select members** to build a fixed cross-provider roster (for example, a Codex lead delegating writing and independent review to two Antigravity roles, or a Claude Code lead delegating rules to Codex and tests to OpenCode). Save default cross-provider guests on the lead so every new workspace inherits them without affecting other workspaces. Clear all selections for a solo lead.
+2. Put collaborating roles in the same category. When you select a lead, Robots preselects every available member in that category across providers. Open **Edit roster** to review the list and clear individual selections. Clear every selection for a solo lead. To reuse saved cross-provider members from the lead’s settings, choose **Apply saved roster**. Turning off **Select members** switches to automatic delegation within the lead’s category and provider.
 3. Give the lead a goal and acceptance criteria in the first message. The lead can dispatch up to **four independent tasks** in a single batch. Assign overlapping file edits in sequence because members share the workspace directory.
 4. Open **Robots team** or search for **Robots · Team tasks** in the Command Center. Filter tasks by attention, waiting, or reported; inspect pending capability requests and active grants; revoke temporary access in one click; and jump straight into any member conversation. An idle session alone does not confirm a report.
 
@@ -56,7 +56,7 @@ The screenshot shows the v1.10.0 role editor with sample data. In v1.11.0, choos
 
 ## Key capabilities
 
-- **Project-scoped teams and fixed rosters.** Bind a lead and roster per workspace. Changing members for one workspace leaves lead defaults and other projects untouched.
+- **Project-scoped teams and fixed rosters.** Bind a lead and roster per workspace. Apply a saved roster from the lead’s settings when you need to reuse it.
 - **Least-privilege Codex isolation without losing native sessions.** Every managed Codex role starts with empty grants, pins trusted Skill and MCP sources by real path and SHA-256 digest, and validates native catalogs on every new and resumed session—while keeping your host Codex CLI, app-server, and existing login.
 - **Hard PreToolUse guardrails for Antigravity and Claude Code.** Guarded Robots sessions run behind per-agent `launchWrap` with isolated config (`--gemini-dir` for `agy`, `--settings` + `--strict-mcp-config` for `claude`), failing closed on unknown tools, missing grant state, or hook errors—while leaving ordinary sessions completely untouched.
 - **Cross-engine temporary capability escalation.** Guarded members on all six engines can request temporary access beyond their base boundary; the workspace lead approves, narrows, denies, or pre-grants per task, with automatic expiry and instant revocation.
@@ -118,7 +118,7 @@ Install Robots for Paseo from this directory, including the model picker patch w
 
 Use a POSIX host with private file permissions and file locking. Use Paseo 0.18.2 or later and Python 3.11 or later on the daemon host. Make `paseo`, `python3`, and the chosen provider CLIs available to the daemon. Enable and sign in to each selected provider before choosing a model. Codex is optional for teams using only other providers. The optional macOS patch also needs Node.js. For a custom `PASEO_HOME`, target the same daemon with `--home` or `--host`.
 
-For the exact [v1.11.0 release](https://github.com/Yaoluolong/Robots/releases/tag/v1.11.0), download the archive and `SHA256SUMS`, verify the archive digest against its line in `SHA256SUMS`, unpack it into a permanent directory, and run:
+For the exact [v1.11.1 release](https://github.com/Yaoluolong/Robots/releases/tag/v1.11.1), download the archive and `SHA256SUMS`, verify the archive digest against its line in `SHA256SUMS`, unpack it into a permanent directory, and run:
 
 ```sh
 paseo plugin install "$PWD"

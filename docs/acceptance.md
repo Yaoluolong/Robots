@@ -1,5 +1,11 @@
 # Acceptance record
 
+## Robots 1.11.1 · 2026-12-28
+
+TypeScript and all 132 Python and 82 Node tests passed. The release archive loaded on an isolated macOS Paseo 0.22.4 daemon and reported the plugin running.
+
+The team picker checks covered preselecting eligible roles across providers in the chosen category, switching teams, reopening a draft, and applying a saved roster. In the Paseo 0.22.4 web client on an isolated daemon, the dark theme was checked at 390 × 640 and 1200 × 800. Selecting a synthetic team lead checked all 14 available members. The long lead label wrapped in the narrow viewport, the list scrolled to the last member in both sizes, and deselecting that member persisted after reopening the roster.
+
 ## Robots 1.11.0 · 2026-12-28
 
 The release candidate was tested on macOS with Paseo 0.22.4, agy 1.6.4, Claude Code 2.1.197 and Codex CLI 0.180.0. Each daemon test used a separate temporary home, workspace and port. The screenshots remain the published examples from earlier versions.
