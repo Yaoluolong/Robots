@@ -9,8 +9,9 @@ import { RoleDropdown } from "./web";
 
 type Role = EditorState["profiles"][number];
 
-export function RolePicker({roles, value, disabled, colors, onSelect}: {
+export function RolePicker({roles, value, disabled, colors, inline = false, onSelect}: {
   roles: Role[]; value: string; disabled: boolean; colors: PluginTheme["colors"];
+  inline?: boolean;
   onSelect: (id: string) => void;
 }) {
   const {t, locale} = useRobotText();
@@ -38,36 +39,7 @@ export function RolePicker({roles, value, disabled, colors, onSelect}: {
     onSelect(id);
   }
   const label = selected ? selected.category + " · " + selected.name : value ? t("chooseLead") : t("ordinary");
-  return <>
-    <SettingsRow label={t("lead")}>
-      <Pressable ref={trigger} testID="robots-lead-picker" accessibilityRole="button" accessibilityLabel={t("leadLabel", {name:label})}
-        accessibilityState={{expanded:open, disabled}} disabled={disabled} onPress={toggle}
-        style={{flexDirection:"row", alignItems:"center", gap:8, flexShrink:1, minWidth:0, maxWidth:"100%",
-          borderWidth:1, borderColor:colors.border, borderRadius:18, paddingVertical:7, paddingHorizontal:12,
-          backgroundColor:colors.surface1, opacity:disabled ? 0.5 : 1}}>
-        <Text style={{color:colors.foreground, fontSize:14, flexShrink:1, minWidth:0}}>{label}</Text>
-        <Icon name={open ? "ChevronUp" : "ChevronDown"} size={15} color={colors.foregroundMuted} />
-      </Pressable>
-    </SettingsRow>
-    {open && <RoleDropdown title={t("chooseLead")} anchor={trigger} onClose={() => setOpen(false)}>
-    <View testID="robots-lead-options" style={{borderWidth:1,
-      borderColor:colors.border, borderRadius:10, backgroundColor:colors.surface0, overflow:"hidden"}}>
-      <View style={{flexDirection:"row", alignItems:"center", gap:8, paddingHorizontal:12,
-        borderBottomWidth:1, borderColor:colors.border}}>
-        <Icon name="Search" size={16} color={colors.foregroundMuted} />
-        <TextInput testID="robots-lead-search" accessibilityLabel={t("searchRoles")} placeholder={t("searchRoles")}
-          placeholderTextColor={colors.foregroundMuted} value={search} autoFocus autoCorrect={false} autoCapitalize="none"
-          onKeyPress={event => {
-            if (event.nativeEvent.key === "Escape") {setOpen(false); trigger.current?.focus();}
-          }}
-          onChangeText={text => {setSearch(text); setExpanded(new Map());}}
-          style={{flex:1, minWidth:0, height:42, color:colors.foreground, fontSize:14}} />
-        {!!search && <Pressable accessibilityRole="button" accessibilityLabel={t("clear")}
-          onPress={() => {setSearch(""); setExpanded(new Map());}} style={{padding:7}}>
-          <Icon name="X" size={15} color={colors.foregroundMuted} />
-        </Pressable>}
-      </View>
-      <ScrollView style={{maxHeight:280}} keyboardShouldPersistTaps="handled">
+  const options = open && <>
         <Pressable accessibilityRole="radio" accessibilityLabel={t("ordinary")} accessibilityState={{checked:!value}}
           onPress={() => choose("")} style={{flexDirection:"row", alignItems:"center", gap:8, padding:12}}>
           <Text style={{color:colors.foreground, flex:1}}>{t("ordinary")}</Text>
@@ -101,7 +73,37 @@ export function RolePicker({roles, value, disabled, colors, onSelect}: {
         })}
         {!groups.size && <Text accessibilityLiveRegion="polite"
           style={{padding:16, color:colors.foregroundMuted}}>{t("noRoles")}</Text>}
-      </ScrollView>
-    </View></RoleDropdown>}
+  </>;
+  const menu = open && <View testID="robots-lead-options" style={{borderWidth:1,
+    borderColor:colors.border, borderRadius:10, backgroundColor:colors.surface0, overflow:"hidden"}}>
+    <View style={{flexDirection:"row", alignItems:"center", gap:8, paddingHorizontal:12,
+      borderBottomWidth:1, borderColor:colors.border}}>
+      <Icon name="Search" size={16} color={colors.foregroundMuted} />
+      <TextInput testID="robots-lead-search" accessibilityLabel={t("searchRoles")} placeholder={t("searchRoles")}
+        placeholderTextColor={colors.foregroundMuted} value={search} autoFocus autoCorrect={false} autoCapitalize="none"
+        onKeyPress={event => {
+          if (event.nativeEvent.key === "Escape") {setOpen(false); trigger.current?.focus();}
+        }}
+        onChangeText={text => {setSearch(text); setExpanded(new Map());}}
+        style={{flex:1, minWidth:0, height:42, color:colors.foreground, fontSize:14}} />
+      {!!search && <Pressable accessibilityRole="button" accessibilityLabel={t("clear")}
+        onPress={() => {setSearch(""); setExpanded(new Map());}} style={{padding:7}}>
+        <Icon name="X" size={15} color={colors.foregroundMuted} />
+      </Pressable>}
+    </View>
+    {inline ? options : <ScrollView style={{maxHeight:280}} keyboardShouldPersistTaps="handled">{options}</ScrollView>}
+  </View>;
+  return <>
+    <SettingsRow label={t("lead")}>
+      <Pressable ref={trigger} testID="robots-lead-picker" accessibilityRole="button" accessibilityLabel={t("leadLabel", {name:label})}
+        accessibilityState={{expanded:open, disabled}} disabled={disabled} onPress={toggle}
+        style={{flexDirection:"row", alignItems:"center", gap:8, flexShrink:1, minWidth:0, maxWidth:"100%",
+          borderWidth:1, borderColor:colors.border, borderRadius:18, paddingVertical:7, paddingHorizontal:12,
+          backgroundColor:colors.surface1, opacity:disabled ? 0.5 : 1}}>
+        <Text style={{color:colors.foreground, fontSize:14, flexShrink:1, minWidth:0}}>{label}</Text>
+        <Icon name={open ? "ChevronUp" : "ChevronDown"} size={15} color={colors.foregroundMuted} />
+      </Pressable>
+    </SettingsRow>
+    {inline ? menu : open && <RoleDropdown title={t("chooseLead")} anchor={trigger} onClose={() => setOpen(false)}>{menu}</RoleDropdown>}
   </>;
 }

@@ -3,6 +3,7 @@ import { diagnostic } from "../shared/diagnostics";
 import { useEffect, useRef, useState } from "react";
 import { TeamRowLayout } from "./web";
 import { useQuery } from "@tanstack/react-query";
+import { View } from "react-native";
 import { useNewWorkspace, usePaseo, useRpc, useSettings, type PluginNewWorkspaceItemProps } from "@getpaseo/plugin/client";
 import { Modal, SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import { teamSchema, type Team } from "../shared/team";
@@ -11,7 +12,8 @@ import { useTeamComposer } from "./TeamComposer";
 import { RolePicker } from "./RolePicker";
 import { syncTeamSelection, teamChoices, type ComposerSelection } from "./team-selection";
 
-export function NewTeam({theme}: PluginNewWorkspaceItemProps) {
+export function NewTeam({theme, layout}: PluginNewWorkspaceItemProps) {
+  const compact = layout.compact;
   const {t,locale} = useRobotText();
   const language = locale.startsWith("zh") ? "zh-CN" : "en";
   const workspace = useNewWorkspace();
@@ -93,30 +95,45 @@ export function NewTeam({theme}: PluginNewWorkspaceItemProps) {
     });
     return () => { active = false; };
   }, [lead, provider, model, thinking, mode, issue, readComposer, host, paseo, attempt]);
-  return <SettingsSection title={t("team")} testID="robots-team-field">
-    <TeamRowLayout />
-    <SettingsCard>
-    <RolePicker key={host} roles={robots} value={lead} disabled={query.isLoading || saving} colors={theme.colors}
-      onSelect={id => {
-        if (id === lead) {retry(value => value + 1); return;}
-        setError("");
-        void select(id ? teamChoices(robots,id,pairs).initial : null);
-      }} />
-    {role && <SettingsAction label={t("teamMembers")} testID="robots-edit-roster"
-      hint={crossProvider ? [rosterHint,t("mixedRoster")].join(language==="en"?" ":"。") : rosterHint}
-      actionLabel={t("editRoster")} disabled={saving} onPress={()=>setRosterOpen(true)} />}
-    {!!saveError && !rosterOpen && <SettingsRow label={t("teamConfig")} error={saveError} />}
+  const rolePicker = <RolePicker key={host} roles={robots} value={lead} disabled={query.isLoading || saving}
+    colors={theme.colors} inline={compact} onSelect={id => {
+      if (id === lead) {retry(value => value + 1); return;}
+      setError("");
+      void select(id ? teamChoices(robots,id,pairs).initial : null);
+    }} />;
+  const saveFailure = !!saveError && <SettingsRow label={t("teamConfig")} error={saveError} />;
+  const statusRows = <>
     {!!lead && !role && query.isSuccess && <SettingsRow label={t("leadGone")} error={t("selectAnother")} />}
     {syncing && <SettingsRow label={t("syncing")} />}
     {(error || query.error) && <SettingsAction label={t("teamConfig")} error={diagnostic(error || query.error?.message || "",locale)}
       actionLabel={t("retry")} onPress={() => {void query.refetch(); retry(value => value + 1);}} />}
-    </SettingsCard>
-    {role && rosterOpen && <Modal title={t("teamMembers")} open onOpenChange={setRosterOpen}>
+  </>;
+  return <>
+    {compact ? <View testID="robots-team-field">
+      <TeamRowLayout />
+      <SettingsCard>
+        <SettingsAction label={t("team")} testID="robots-edit-team" actionLabel={t("editTeam")}
+          hint={role ? (members ? t("memberCount",{count:members.length}) : t("autoRoster")) : t("ordinary")}
+          onPress={()=>setRosterOpen(true)} />
+      </SettingsCard>
+    </View> : <SettingsSection title={t("team")} testID="robots-team-field">
+      <TeamRowLayout />
+      <SettingsCard>
+        {rolePicker}
+        {role && <SettingsAction label={t("teamMembers")} testID="robots-edit-roster"
+          hint={crossProvider ? [rosterHint,t("mixedRoster")].join(language==="en"?" ":"。") : rosterHint}
+          actionLabel={t("editRoster")} disabled={saving} onPress={()=>setRosterOpen(true)} />}
+        {!rosterOpen && saveFailure}
+        {statusRows}
+      </SettingsCard>
+    </SettingsSection>}
+    {(compact || role) && rosterOpen && <Modal title={t(compact ? "team" : "teamMembers")} open onOpenChange={setRosterOpen}>
       <Modal.Content>
-        <SettingsCard>
+        {compact && <SettingsCard>{rolePicker}{statusRows}</SettingsCard>}
+        {saveFailure}
+        {role && <SettingsCard>
           <SettingsSwitch label={t("specify")} testID="robots-fixed-roster" disabled={saving || !!issue} value={!!members}
             hint={rosterHint} onValueChange={fixed=>void select(fixed ? initial : {lead})} />
-          {!!saveError && <SettingsRow label={t("teamConfig")} error={saveError} />}
           {guest ? <SettingsAction label={t("mixed")} testID="robots-add-guest"
             hint={t("guestHint",{role:[guest.name,engineNames[guest.engine ?? "codex"],guest.model].join(" · ")})}
             actionLabel={t("addGuest")} error={guest.issue ? diagnostic(guest.issue,locale) : undefined}
@@ -143,8 +160,8 @@ export function NewTeam({theme}: PluginNewWorkspaceItemProps) {
             {!candidates.length && !missing.length && <SettingsRow label={t("noMembers")} />}
           </>}
           <SettingsRow label={t("firstMessage")} hint={t("boardHint")} />
-        </SettingsCard>
+        </SettingsCard>}
       </Modal.Content>
     </Modal>}
-  </SettingsSection>;
+  </>;
 }

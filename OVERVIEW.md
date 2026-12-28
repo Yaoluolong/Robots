@@ -6,7 +6,7 @@ The interface, team prompts and approval messages support English and Simplified
 
 ## How teams work
 
-Choose a lead when creating a workspace. Robots preselects all available roles in the lead’s category across providers. Open Edit roster to choose individual members or apply a saved roster for the lead. Members share a working directory, so schedule overlapping edits in sequence. A guarded member can ask for additional access. The lead may approve a smaller scope or shorter duration, deny the request, or attach temporary grants to an assignment. The board shows pending requests and decisions and lets you revoke active grants.
+Choose a lead when creating a workspace. Robots preselects all available roles in the lead’s category across providers. Open Edit roster to choose individual members or apply a saved roster. On narrow layouts, Edit team opens the lead and roster in one scrollable dialog. Members share a working directory, so schedule overlapping edits in sequence. A guarded member can ask for additional access. The lead may approve a smaller scope or shorter duration, deny the request, or attach temporary grants to an assignment. The board shows pending requests and decisions and lets you revoke active grants.
 
 ## Host requirements
 
